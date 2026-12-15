@@ -45,23 +45,28 @@ export function detectClosedFormHint(value: number): string | null {
     return '= 0';
   }
 
-  const bases: Array<{ factor: number; label: string }> = [
-    { factor: Math.PI, label: 'π' },
-    { factor: 1, label: '' },
-    { factor: Math.PI * Math.SQRT2, label: 'π√2' },
-    { factor: Math.SQRT2, label: '√2' },
-    { factor: Math.PI * Math.sqrt(3), label: 'π√3' },
+  const bases: Array<{ factor: number; label: string; maxDenom: number }> = [
+    { factor: 1, label: '', maxDenom: 12 },
+    { factor: Math.PI, label: 'π', maxDenom: 12 },
+    { factor: Math.PI * Math.SQRT2, label: 'π√2', maxDenom: 6 },
+    { factor: Math.SQRT2, label: '√2', maxDenom: 6 },
+    { factor: Math.PI * Math.sqrt(3), label: 'π√3', maxDenom: 6 },
   ];
 
+  let best: { text: string; err: number } | null = null;
   for (const base of bases) {
     const ratio = value / base.factor;
-    const rat = tryRational(ratio, 24, 2.5e-3);
+    const rat = tryRational(ratio, base.maxDenom, 1.5e-3);
     if (rat) {
-      return `≈ ${formatCoef(rat.p, rat.q, base.label)}`;
+      const approx = (rat.p / rat.q) * base.factor;
+      const err = Math.abs(approx - value);
+      if (!best || err < best.err - 1e-6) {
+        best = { text: `≈ ${formatCoef(rat.p, rat.q, base.label)}`, err };
+      }
     }
   }
 
-  return null;
+  return best ? best.text : null;
 }
 
 function prettyVar(v: string): string {
