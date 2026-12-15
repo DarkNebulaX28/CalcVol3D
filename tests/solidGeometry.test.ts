@@ -57,11 +57,49 @@ describe('SolidGeometry', () => {
       36
     );
 
-    // Circle of radius 2 has area 4*pi ≈ 12.566
-    expect(slice.areaEstimate).toBeGreaterThan(11.2);
-    expect(slice.areaEstimate).toBeLessThan(14.0);
+    // Circle of radius 2 has area 4*pi ≈ 12.566 (within ±5% thanks to Marching Squares 2D)
+    expect(slice.areaEstimate).toBeGreaterThan(4 * Math.PI * 0.95);
+    expect(slice.areaEstimate).toBeLessThan(4 * Math.PI * 1.05);
     expect(slice.mesh3D.vertexCount).toBeGreaterThan(20);
     expect(slice.contourLines3D.length).toBeGreaterThan(0);
+  });
+
+  it('produces smooth surface vertices, smooth normals, Marching Squares 2D, and fast build at res=34', () => {
+    const sphere = parseConstraint('x^2 + y^2 + z^2 <= 4', { color: '#38BDF8' });
+    const t0 = performance.now();
+    const model = buildSolidFromConstraints([sphere], {
+      bounds: { minX: -2.5, maxX: 2.5, minY: -2.5, maxY: 2.5, minZ: -2.5, maxZ: 2.5 },
+      resolution: 34,
+    });
+    const elapsedMs = performance.now() - t0;
+    expect(elapsedMs).toBeLessThan(1500);
+
+    const { positions, normals, vertexCount } = model.solidMesh;
+    expect(vertexCount).toBeGreaterThan(500);
+
+    let accurateCount = 0;
+    let normalDotSum = 0;
+    for (let i = 0; i < vertexCount; i++) {
+      const x = positions[i * 3];
+      const y = positions[i * 3 + 1];
+      const z = positions[i * 3 + 2];
+      const r = Math.hypot(x, y, z);
+      if (Math.abs(r - 2) < 0.025) {
+        accurateCount++;
+      }
+      const nx = normals[i * 3];
+      const ny = normals[i * 3 + 1];
+      const nz = normals[i * 3 + 2];
+      if (r > 1e-6) {
+        normalDotSum += (nx * x + ny * y + nz * z) / r;
+      }
+    }
+
+    expect(accurateCount / vertexCount).toBeGreaterThan(0.98);
+    expect(normalDotSum / vertexCount).toBeGreaterThan(0.96);
+
+    expect(model.projections.XY.contourSegments2D.length).toBeGreaterThan(0);
+    expect(model.projections.XY.triangles2D.length).toBeGreaterThan(0);
   });
 
   it('builds solid meshes directly from IntegralSpec in cartesian, cylindrical and spherical', () => {
