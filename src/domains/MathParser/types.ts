@@ -28,6 +28,8 @@ export interface ParsedConstraint {
   label: string;
   evaluateSigned: (x: number, y: number, z: number) => number;
   evaluateEqualityResidual: (x: number, y: number, z: number) => number;
+  evaluateSignedWithCtx: (ctx: Record<string, number>) => number;
+  evaluateEqualityWithCtx: (ctx: Record<string, number>) => number;
 }
 
 export class MathParseError extends Error {

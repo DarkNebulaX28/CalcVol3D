@@ -1,5 +1,8 @@
-import { buildCoordinateContext } from './coordinateTransforms';
-import { collectVariables, evaluateAst } from './evaluator';
+import {
+  createMutableCoordinateContext,
+  fillCoordinateContext,
+} from './coordinateTransforms';
+import { collectVariables, compileAst } from './evaluator';
 import { SUPPORTED_CONSTANTS, SUPPORTED_FUNCTIONS, Token, tokenize } from './tokenizer';
 import {
   AstNode,
@@ -194,12 +197,13 @@ export function parseExpression(raw: string): ParsedExpression {
   const parser = new RecursiveDescentParser(tokens);
   const ast = parser.parseFull();
   const variables = collectVariables(ast);
+  const compiled = compileAst(ast);
 
   return {
     raw: trimmed,
     ast,
     variables,
-    evaluate: (vars: Record<string, number>) => evaluateAst(ast, vars),
+    evaluate: compiled,
   };
 }
 
@@ -254,17 +258,20 @@ export function parseConstraint(
   const rhsVars = collectVariables(rhsAst);
   const allVars = new Set<string>([...lhsVars, ...rhsVars]);
 
+  const lhsCompiled = compileAst(lhsAst);
+  const rhsCompiled = compileAst(rhsAst);
+
   const lhsExpr: ParsedExpression = {
     raw: trimmed,
     ast: lhsAst,
     variables: lhsVars,
-    evaluate: (vars) => evaluateAst(lhsAst, vars),
+    evaluate: lhsCompiled,
   };
   const rhsExpr: ParsedExpression = {
     raw: trimmed,
     ast: rhsAst,
     variables: rhsVars,
-    evaluate: (vars) => evaluateAst(rhsAst, vars),
+    evaluate: rhsCompiled,
   };
 
   const op = relTok.value as RelationOp;
@@ -272,22 +279,33 @@ export function parseConstraint(
     op === '=' ? options.defaultSide ?? '<=' : op === '<' ? '<=' : op === '>' ? '>=' : op;
   const isReferenceOnly = op === '=' && effectiveSide === '=';
 
-  const evaluateEqualityResidual = (x: number, y: number, z: number): number => {
-    const ctx = buildCoordinateContext(x, y, z);
-    const l = evaluateAst(lhsAst, ctx);
-    const r = evaluateAst(rhsAst, ctx);
+  const scratch = createMutableCoordinateContext();
+
+  const evaluateEqualityWithCtx = (ctx: Record<string, number>): number => {
+    const l = lhsCompiled(ctx);
+    const r = rhsCompiled(ctx);
     if (!Number.isFinite(l) || !Number.isFinite(r)) {
       return NaN;
     }
     return l - r;
   };
 
-  const evaluateSigned = (x: number, y: number, z: number): number => {
-    const diff = evaluateEqualityResidual(x, y, z);
+  const evaluateSignedWithCtx = (ctx: Record<string, number>): number => {
+    const diff = evaluateEqualityWithCtx(ctx);
     if (!Number.isFinite(diff)) {
       return 1e6;
     }
     return effectiveSide === '>=' ? -diff : diff;
+  };
+
+  const evaluateEqualityResidual = (x: number, y: number, z: number): number => {
+    fillCoordinateContext(x, y, z, scratch);
+    return evaluateEqualityWithCtx(scratch);
+  };
+
+  const evaluateSigned = (x: number, y: number, z: number): number => {
+    fillCoordinateContext(x, y, z, scratch);
+    return evaluateSignedWithCtx(scratch);
   };
 
   // Validate variable set is known (already checked in tokenizer, kept for clarity)
@@ -306,5 +324,7 @@ export function parseConstraint(
     label: options.label ?? trimmed,
     evaluateSigned,
     evaluateEqualityResidual,
+    evaluateSignedWithCtx,
+    evaluateEqualityWithCtx,
   };
 }

@@ -10,7 +10,16 @@ export interface CoordinateContext extends Record<string, number> {
 
 const TWO_PI = Math.PI * 2;
 
-export function buildCoordinateContext(x: number, y: number, z: number): CoordinateContext {
+export function createMutableCoordinateContext(): CoordinateContext {
+  return { x: 0, y: 0, z: 0, r: 0, theta: 0, rho: 0, phi: 0 };
+}
+
+export function fillCoordinateContext(
+  x: number,
+  y: number,
+  z: number,
+  out: CoordinateContext
+): CoordinateContext {
   const r = Math.hypot(x, y);
   let theta = Math.atan2(y, x);
   if (theta < 0) {
@@ -20,7 +29,18 @@ export function buildCoordinateContext(x: number, y: number, z: number): Coordin
   const clampedCos = rho > 1e-12 ? Math.max(-1, Math.min(1, z / rho)) : 1;
   const phi = rho > 1e-12 ? Math.acos(clampedCos) : 0;
 
-  return { x, y, z, r, theta, rho, phi };
+  out.x = x;
+  out.y = y;
+  out.z = z;
+  out.r = r;
+  out.theta = theta;
+  out.rho = rho;
+  out.phi = phi;
+  return out;
+}
+
+export function buildCoordinateContext(x: number, y: number, z: number): CoordinateContext {
+  return fillCoordinateContext(x, y, z, createMutableCoordinateContext());
 }
 
 export function cylindricalToCartesian(r: number, theta: number, z: number): CoordinateContext {

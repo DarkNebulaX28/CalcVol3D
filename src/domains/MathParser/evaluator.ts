@@ -1,82 +1,123 @@
 import { AstNode } from './types';
 
-function safeDiv(a: number, b: number): number {
-  if (Math.abs(b) < 1e-15) {
-    return NaN;
-  }
-  return a / b;
-}
+export type CompiledAstFn = (vars: Record<string, number>) => number;
 
-export function evaluateAst(node: AstNode, vars: Record<string, number>): number {
+export function compileAst(node: AstNode): CompiledAstFn {
   switch (node.type) {
-    case 'number':
-      return node.value;
-    case 'constant':
-      return node.value;
+    case 'number': {
+      const v = node.value;
+      return () => v;
+    }
+    case 'constant': {
+      const v = node.value;
+      return () => v;
+    }
     case 'variable': {
-      const val = vars[node.name];
-      return val === undefined ? 0 : val;
+      const name = node.name;
+      return (vars) => {
+        const val = vars[name];
+        return val === undefined ? 0 : val;
+      };
     }
     case 'unary': {
-      const v = evaluateAst(node.operand, vars);
-      return node.op === '-' ? -v : v;
+      const inner = compileAst(node.operand);
+      return node.op === '-' ? (vars) => -inner(vars) : inner;
     }
     case 'binary': {
-      const left = evaluateAst(node.left, vars);
-      const right = evaluateAst(node.right, vars);
+      const left = compileAst(node.left);
+      const right = compileAst(node.right);
       switch (node.op) {
         case '+':
-          return left + right;
+          return (vars) => left(vars) + right(vars);
         case '-':
-          return left - right;
+          return (vars) => left(vars) - right(vars);
         case '*':
-          return left * right;
+          return (vars) => left(vars) * right(vars);
         case '/':
-          return safeDiv(left, right);
+          return (vars) => {
+            const b = right(vars);
+            return Math.abs(b) < 1e-15 ? NaN : left(vars) / b;
+          };
         case '^':
-          return Math.pow(left, right);
+          return (vars) => Math.pow(left(vars), right(vars));
       }
     }
     case 'call': {
-      const args = node.args.map((arg) => evaluateAst(arg, vars));
-      switch (node.name) {
+      const fnName = node.name;
+      const args = node.args.map(compileAst);
+      const a0 = args[0];
+      const a1 = args[1];
+      switch (fnName) {
         case 'sqrt':
-          return args[0] < 0 ? NaN : Math.sqrt(args[0]);
+          return (vars) => {
+            const v = a0(vars);
+            return v < 0 ? NaN : Math.sqrt(v);
+          };
         case 'abs':
-          return Math.abs(args[0]);
+          return (vars) => Math.abs(a0(vars));
         case 'sin':
-          return Math.sin(args[0]);
+          return (vars) => Math.sin(a0(vars));
         case 'cos':
-          return Math.cos(args[0]);
+          return (vars) => Math.cos(a0(vars));
         case 'tan':
-          return Math.tan(args[0]);
+          return (vars) => Math.tan(a0(vars));
         case 'asin':
-          return Math.asin(args[0]);
+          return (vars) => Math.asin(a0(vars));
         case 'acos':
-          return Math.acos(args[0]);
+          return (vars) => Math.acos(a0(vars));
         case 'atan':
-          return Math.atan(args[0]);
+          return (vars) => Math.atan(a0(vars));
         case 'atan2':
-          return Math.atan2(args[0], args[1]);
+          return (vars) => Math.atan2(a0(vars), a1(vars));
         case 'ln':
-          return args[0] <= 0 ? NaN : Math.log(args[0]);
+          return (vars) => {
+            const v = a0(vars);
+            return v <= 0 ? NaN : Math.log(v);
+          };
         case 'log':
-          return args[0] <= 0 ? NaN : Math.log10(args[0]);
+          return (vars) => {
+            const v = a0(vars);
+            return v <= 0 ? NaN : Math.log10(v);
+          };
         case 'exp':
-          return Math.exp(args[0]);
-        case 'min':
-          return Math.min(...args);
-        case 'max':
-          return Math.max(...args);
+          return (vars) => Math.exp(a0(vars));
         case 'floor':
-          return Math.floor(args[0]);
+          return (vars) => Math.floor(a0(vars));
         case 'ceil':
-          return Math.ceil(args[0]);
+          return (vars) => Math.ceil(a0(vars));
+        case 'min':
+          if (args.length === 2) {
+            return (vars) => Math.min(a0(vars), a1(vars));
+          }
+          return (vars) => {
+            let m = Infinity;
+            for (let i = 0; i < args.length; i++) {
+              const v = args[i](vars);
+              if (v < m) m = v;
+            }
+            return m;
+          };
+        case 'max':
+          if (args.length === 2) {
+            return (vars) => Math.max(a0(vars), a1(vars));
+          }
+          return (vars) => {
+            let m = -Infinity;
+            for (let i = 0; i < args.length; i++) {
+              const v = args[i](vars);
+              if (v > m) m = v;
+            }
+            return m;
+          };
         default:
-          return NaN;
+          return () => NaN;
       }
     }
   }
+}
+
+export function evaluateAst(node: AstNode, vars: Record<string, number>): number {
+  return compileAst(node)(vars);
 }
 
 export function collectVariables(node: AstNode, target = new Set<string>()): Set<string> {
