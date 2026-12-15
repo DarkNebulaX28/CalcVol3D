@@ -462,8 +462,9 @@ export class WebGLSolidRenderer {
     for (const plb of this.projLineBuffers) {
       this.drawLinesBuffer(plb, mvp, 0.9);
     }
+    const refAlpha = this.solidBuf ? 0.28 : 0.78;
     for (const rb of this.refBuffers) {
-      this.drawMeshBuffer(rb, mvp, eye, 0.16, false, [0, 0, 0, 0]);
+      this.drawMeshBuffer(rb, mvp, eye, refAlpha, false, [0, 0, 0, 0]);
     }
     if (this.sliceBuf) {
       this.drawMeshBuffer(this.sliceBuf, mvp, eye, 0.52, false, [0, 0, 0, 0]);

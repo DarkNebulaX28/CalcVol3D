@@ -46,6 +46,19 @@ const IDENT_ALIASES: Record<string, string> = {
   '≥': '>=',
 };
 
+const SUPERSCRIPT_DIGITS: Record<string, string> = {
+  '⁰': '0',
+  '¹': '1',
+  '²': '2',
+  '³': '3',
+  '⁴': '4',
+  '⁵': '5',
+  '⁶': '6',
+  '⁷': '7',
+  '⁸': '8',
+  '⁹': '9',
+};
+
 function normalizeInput(raw: string): string {
   let out = '';
   for (let i = 0; i < raw.length; i++) {
@@ -54,6 +67,11 @@ function normalizeInput(raw: string): string {
       out += '<=';
     } else if (ch === '≥') {
       out += '>=';
+    } else if (ch === '≠') {
+      throw new MathParseError(
+        'El operador "≠" no define una región cerrada; usa <=, >= o =.',
+        i
+      );
     } else if (ch === 'π') {
       out += 'pi';
     } else if (ch === 'θ') {
@@ -62,10 +80,41 @@ function normalizeInput(raw: string): string {
       out += 'rho';
     } else if (ch === 'φ') {
       out += 'phi';
-    } else if (ch === '²') {
-      out += '^2';
-    } else if (ch === '³') {
-      out += '^3';
+    } else if (ch in SUPERSCRIPT_DIGITS) {
+      let digits = SUPERSCRIPT_DIGITS[ch];
+      while (i + 1 < raw.length && raw[i + 1] in SUPERSCRIPT_DIGITS) {
+        i++;
+        digits += SUPERSCRIPT_DIGITS[raw[i]];
+      }
+      out += `^${digits}`;
+    } else if (ch === '√') {
+      if (i + 1 < raw.length && raw[i + 1] === '(') {
+        out += 'sqrt';
+      } else {
+        // Handle √2 or √x -> sqrt(2) or sqrt(x)
+        let j = i + 1;
+        while (j < raw.length && raw[j] === ' ') j++;
+        let atom = '';
+        while (
+          j < raw.length &&
+          ((raw[j] >= '0' && raw[j] <= '9') ||
+            raw[j] === '.' ||
+            (raw[j] >= 'a' && raw[j] <= 'z') ||
+            (raw[j] >= 'A' && raw[j] <= 'Z'))
+        ) {
+          atom += raw[j];
+          j++;
+        }
+        if (atom.length > 0) {
+          out += `sqrt(${atom})`;
+          i = j - 1;
+        } else {
+          out += 'sqrt(';
+        }
+      }
+    } else if (ch === '*' && i + 1 < raw.length && raw[i + 1] === '*') {
+      out += '^';
+      i++;
     } else if (ch === '−' || ch === '–') {
       out += '-';
     } else if (ch === '×' || ch === '·') {

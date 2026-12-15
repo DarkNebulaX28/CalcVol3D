@@ -239,15 +239,17 @@ export function buildSolidFromConstraints(
       : EMPTY_MESH;
 
   const referenceMeshes: TriangleMesh[] = [];
-  if (includeReferenceSurfaces) {
-    const refRes = 22;
+  const refTargets = constraints.filter(
+    (c) => c.enabled && (includeReferenceSurfaces || c.isReferenceOnly)
+  );
+  if (refTargets.length > 0) {
+    const refRes = Math.min(resolution, 28);
     const refField = new Float32Array(refRes * refRes * refRes);
     const rxStep = (bounds.maxX - bounds.minX) / (refRes - 1);
     const ryStep = (bounds.maxY - bounds.minY) / (refRes - 1);
     const rzStep = (bounds.maxZ - bounds.minZ) / (refRes - 1);
 
-    for (const c of constraints) {
-      if (!c.enabled) continue;
+    for (const c of refTargets) {
       for (let k = 0; k < refRes; k++) {
         const z = bounds.minZ + k * rzStep;
         for (let j = 0; j < refRes; j++) {
@@ -266,6 +268,29 @@ export function buildSolidFromConstraints(
           fillCoordinateContext(x, y, z, scratch);
           const r = c.evaluateEqualityWithCtx(scratch);
           return Number.isFinite(r) ? r : 1e4;
+        },
+        normalResolver: (x, y, z, faceNormal) => {
+          const h = 0.01;
+          const gx =
+            (c.evaluateEqualityResidual(x + h, y, z) - c.evaluateEqualityResidual(x - h, y, z)) /
+            (2 * h);
+          const gy =
+            (c.evaluateEqualityResidual(x, y + h, z) - c.evaluateEqualityResidual(x, y - h, z)) /
+            (2 * h);
+          const gz =
+            (c.evaluateEqualityResidual(x, y, z + h) - c.evaluateEqualityResidual(x, y, z - h)) /
+            (2 * h);
+          const len = Math.hypot(gx, gy, gz);
+          if (len < 1e-6 || !Number.isFinite(len)) return faceNormal;
+          let nxN = gx / len;
+          let nyN = gy / len;
+          let nzN = gz / len;
+          if (nxN * faceNormal[0] + nyN * faceNormal[1] + nzN * faceNormal[2] < 0) {
+            nxN = -nxN;
+            nyN = -nyN;
+            nzN = -nzN;
+          }
+          return [nxN, nyN, nzN];
         },
       });
       if (refMesh.vertexCount > 0) {
@@ -291,7 +316,7 @@ export function buildSolidFromConstraints(
     projections,
     bounds,
     volumeEstimate,
-    isEmpty: solidMesh.vertexCount === 0,
+    isEmpty: solidMesh.vertexCount === 0 && referenceMeshes.length === 0,
   };
 }
 

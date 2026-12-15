@@ -32,6 +32,21 @@ export interface ParsedConstraint {
   evaluateEqualityWithCtx: (ctx: Record<string, number>) => number;
 }
 
+export type InputKind = 'inequality' | 'chained' | 'equation' | 'expression';
+
+export interface ParsedInputResult {
+  raw: string;
+  normalizedRaw: string;
+  pretty: string;
+  kind: InputKind;
+  constraints: ParsedConstraint[];
+  surfaceLabel: string;
+  sideLabels: [string, string, string];
+  implicitTarget?: 'z' | 'zero';
+  effectiveSide: '<=' | '>=' | '=' | 'band';
+  canToggleSide: boolean;
+}
+
 export class MathParseError extends Error {
   readonly position: number;
 
