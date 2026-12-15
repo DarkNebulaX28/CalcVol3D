@@ -317,6 +317,10 @@ export function buildWebViewSceneHtml(): string {
   var axesBuf = null;
   var gridBuf = null;
   var wfBuf = null;
+  var curtainBuf = null;
+  var curveBuf = null;
+  var arrowBuf = null;
+  var vectorFieldBuf = null;
 
   function updateLabel(el, pos) {
     if (!pos) {
@@ -445,8 +449,12 @@ export function buildWebViewSceneHtml(): string {
     for (var k = 0; k < refBufs.length; k++) drawMesh(refBufs[k], mvp, eye, refAlpha, false, [0, 0, 0, 0]);
     if (sliceBuf) drawMesh(sliceBuf, mvp, eye, 0.52, false, [0, 0, 0, 0]);
     if (sliceOutlineBuf) drawLines(sliceOutlineBuf, mvp, 1.0);
+    if (curtainBuf) drawMesh(curtainBuf, mvp, eye, 0.36, false, [0, 0, 0, 0]);
 
     gl.depthMask(true);
+    if (vectorFieldBuf) drawLines(vectorFieldBuf, mvp, 0.95);
+    if (curveBuf) drawLines(curveBuf, mvp, 1.0);
+    if (arrowBuf) drawLines(arrowBuf, mvp, 1.0);
     gl.disable(gl.BLEND);
 
     var b = state.bounds;
@@ -638,6 +646,42 @@ export function buildWebViewSceneHtml(): string {
         }
       } else {
         sliceOutlineBuf = null;
+      }
+
+      deleteMesh(curtainBuf); curtainBuf = null;
+      deleteLines(curveBuf); curveBuf = null;
+      deleteLines(arrowBuf); arrowBuf = null;
+      deleteLines(vectorFieldBuf); vectorFieldBuf = null;
+      if (p.lineOverlay) {
+        var lo = p.lineOverlay;
+        if (lo.curtain) curtainBuf = uploadMesh(lo.curtain);
+        if (lo.curveLines) {
+          var cl = b64ToF32(lo.curveLines);
+          if (cl.length) {
+            var clCol = new Float32Array(cl.length);
+            for (var ci2 = 0; ci2 < cl.length / 3; ci2++) {
+              clCol[ci2 * 3] = 0.22; clCol[ci2 * 3 + 1] = 0.74; clCol[ci2 * 3 + 2] = 0.97;
+            }
+            curveBuf = uploadLines(cl, clCol);
+          }
+        }
+        if (lo.arrowLines) {
+          var al = b64ToF32(lo.arrowLines);
+          if (al.length) {
+            var alCol = new Float32Array(al.length);
+            for (var ai2 = 0; ai2 < al.length / 3; ai2++) {
+              alCol[ai2 * 3] = 0.98; alCol[ai2 * 3 + 1] = 0.75; alCol[ai2 * 3 + 2] = 0.14;
+            }
+            arrowBuf = uploadLines(al, alCol);
+          }
+        }
+        if (lo.vectorFieldLines && lo.vectorFieldColors) {
+          var vfl = b64ToF32(lo.vectorFieldLines);
+          var vfc = b64ToF32(lo.vectorFieldColors);
+          if (vfl.length && vfc.length === vfl.length) {
+            vectorFieldBuf = uploadLines(vfl, vfc);
+          }
+        }
       }
 
       buildGuides(p.bounds, p.wireframe);

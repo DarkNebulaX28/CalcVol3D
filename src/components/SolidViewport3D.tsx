@@ -9,7 +9,10 @@ import {
   View,
 } from 'react-native';
 import { WebView, WebViewMessageEvent, WebViewProps } from 'react-native-webview';
+import type { LineCurveOverlay3D } from '../domains/LineIntegrals';
 import {
+  BoundingBox3D,
+  EMPTY_MESH,
   Projection2DData,
   SliceAxis,
   SliceData,
@@ -23,7 +26,8 @@ import {
 import { COLORS, RADII } from '../theme/tokens';
 
 export interface SolidViewport3DProps {
-  solidModel: SolidModel;
+  solidModel?: SolidModel | null;
+  lineOverlay?: LineCurveOverlay3D | null;
   showXY?: boolean;
   showXZ?: boolean;
   showYZ?: boolean;
@@ -77,8 +81,18 @@ const RNWebView = WebView as unknown as React.ComponentType<
   WebViewProps & { ref?: React.Ref<WebViewHandle> }
 >;
 
+const DEFAULT_VIEWPORT_BOUNDS: BoundingBox3D = {
+  minX: -2,
+  maxX: 2,
+  minY: -2,
+  maxY: 2,
+  minZ: 0,
+  maxZ: 3,
+};
+
 export function SolidViewport3D({
-  solidModel,
+  solidModel = null,
+  lineOverlay = null,
   showXY = false,
   showXZ = false,
   showYZ = false,
@@ -113,51 +127,72 @@ export function SolidViewport3D({
     }).start();
   }, [hintOpacity]);
 
+  const effectiveBounds = useMemo<BoundingBox3D>(() => {
+    if (solidModel && !solidModel.isEmpty) return solidModel.bounds;
+    if (lineOverlay && !lineOverlay.isEmpty) return lineOverlay.bounds;
+    return solidModel?.bounds ?? lineOverlay?.bounds ?? DEFAULT_VIEWPORT_BOUNDS;
+  }, [solidModel, lineOverlay]);
+
   const buildScenePayload = useCallback(() => {
-    const b = solidModel.bounds;
+    const b = effectiveBounds;
     const projs = [];
     const projLines: Array<{ lines: string; color: [number, number, number] }> = [];
 
-    if (showXY) {
-      projs.push(encodeMesh(solidModel.projections.XY.mesh3D));
-      projLines.push({
-        lines: float32ToBase64(
-          lift2DContourTo3D(solidModel.projections.XY, b.minX, b.minY, b.minZ)
-        ),
-        color: [0.35, 0.85, 1.0],
-      });
-    }
-    if (showXZ) {
-      projs.push(encodeMesh(solidModel.projections.XZ.mesh3D));
-      projLines.push({
-        lines: float32ToBase64(
-          lift2DContourTo3D(solidModel.projections.XZ, b.minX, b.minY, b.minZ)
-        ),
-        color: [0.3, 0.92, 0.68],
-      });
-    }
-    if (showYZ) {
-      projs.push(encodeMesh(solidModel.projections.YZ.mesh3D));
-      projLines.push({
-        lines: float32ToBase64(
-          lift2DContourTo3D(solidModel.projections.YZ, b.minX, b.minY, b.minZ)
-        ),
-        color: [1.0, 0.82, 0.25],
-      });
+    if (solidModel) {
+      if (showXY) {
+        projs.push(encodeMesh(solidModel.projections.XY.mesh3D));
+        projLines.push({
+          lines: float32ToBase64(
+            lift2DContourTo3D(solidModel.projections.XY, b.minX, b.minY, b.minZ)
+          ),
+          color: [0.35, 0.85, 1.0],
+        });
+      }
+      if (showXZ) {
+        projs.push(encodeMesh(solidModel.projections.XZ.mesh3D));
+        projLines.push({
+          lines: float32ToBase64(
+            lift2DContourTo3D(solidModel.projections.XZ, b.minX, b.minY, b.minZ)
+          ),
+          color: [0.3, 0.92, 0.68],
+        });
+      }
+      if (showYZ) {
+        projs.push(encodeMesh(solidModel.projections.YZ.mesh3D));
+        projLines.push({
+          lines: float32ToBase64(
+            lift2DContourTo3D(solidModel.projections.YZ, b.minX, b.minY, b.minZ)
+          ),
+          color: [1.0, 0.82, 0.25],
+        });
+      }
     }
 
     return {
       bounds: b,
-      wireframe: float32ToBase64(solidModel.wireframeEdges),
-      creases: solidModel.creaseEdges ? float32ToBase64(solidModel.creaseEdges) : null,
-      solid: encodeMesh(solidModel.solidMesh),
-      refs: solidModel.referenceMeshes.map(encodeMesh),
+      wireframe: solidModel ? float32ToBase64(solidModel.wireframeEdges) : '',
+      creases: solidModel?.creaseEdges ? float32ToBase64(solidModel.creaseEdges) : null,
+      solid: encodeMesh(solidModel ? solidModel.solidMesh : EMPTY_MESH),
+      refs: solidModel ? solidModel.referenceMeshes.map(encodeMesh) : [],
       projs,
       projLines,
       slice: sliceData ? encodeMesh(sliceData.mesh3D) : null,
       sliceLines: sliceData ? float32ToBase64(sliceData.contourLines3D) : null,
+      lineOverlay:
+        lineOverlay && !lineOverlay.isEmpty
+          ? {
+              curveLines: float32ToBase64(lineOverlay.curveLines),
+              arrowLines: float32ToBase64(lineOverlay.arrowLines),
+              vectorFieldLines: float32ToBase64(lineOverlay.vectorFieldLines),
+              vectorFieldColors: float32ToBase64(lineOverlay.vectorFieldColors),
+              curtain:
+                lineOverlay.curtainMesh.vertexCount > 0
+                  ? encodeMesh(lineOverlay.curtainMesh)
+                  : null,
+            }
+          : null,
     };
-  }, [solidModel, showXY, showXZ, showYZ, sliceData]);
+  }, [effectiveBounds, solidModel, lineOverlay, showXY, showXZ, showYZ, sliceData]);
 
   const buildVisualsPayload = useCallback(() => {
     let clipEnabled = false;
@@ -249,9 +284,12 @@ export function SolidViewport3D({
 
   const badgeLabel =
     subtitle ??
-    (solidModel.volumeEstimate > 0
+    (solidModel && solidModel.volumeEstimate > 0
       ? `Vol ≈ ${solidModel.volumeEstimate.toFixed(2)} u³`
       : 'Vista 3D');
+
+  const showEmptySolid = Boolean(solidModel?.isEmpty && (!lineOverlay || lineOverlay.isEmpty));
+  const showEmptyLine = Boolean(!solidModel && lineOverlay?.isEmpty);
 
   return (
     <View style={[styles.wrapper, { height }]}>
@@ -332,11 +370,13 @@ export function SolidViewport3D({
       </View>
 
       {/* Empty region warning */}
-      {solidModel.isEmpty && (
+      {(showEmptySolid || showEmptyLine) && (
         <View style={styles.emptyBanner} pointerEvents="none">
           <Ionicons name="alert-circle-outline" size={15} color="#FFFFFF" />
           <Text style={styles.emptyText}>
-            Región vacía en la caja actual. Revisa los signos (≤ / ≥) o la escala.
+            {showEmptyLine
+              ? 'Curva vacía o inválida. Revisa la parametrización r(t).'
+              : 'Región vacía en la caja actual. Revisa los signos (≤ / ≥) o la escala.'}
           </Text>
         </View>
       )}

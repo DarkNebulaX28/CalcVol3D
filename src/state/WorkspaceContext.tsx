@@ -9,6 +9,11 @@ import React, {
 } from 'react';
 import { IntegralSpec } from '../domains/IntegralCalculus';
 import {
+  LINE_INTEGRAL_PRESETS,
+  LineIntegralPreset,
+  LineIntegralSpec,
+} from '../domains/LineIntegrals';
+import {
   formatMathPretty,
   MathParseError,
   parseConstraints,
@@ -107,6 +112,8 @@ interface WorkspaceContextValue {
   bounds: BoundingBox3D;
   activeSource: 'equations' | 'integral';
   integralSpec: IntegralSpec;
+  lineIntegralSpec: LineIntegralSpec;
+  activeLinePresetId: string | null;
   viewOptions: ViewOptions;
   solidModel: SolidModel;
   sliceData: SliceData | null;
@@ -135,6 +142,8 @@ interface WorkspaceContextValue {
   applyDomainScale: (radius: number) => void;
   setActiveSource: (src: 'equations' | 'integral') => void;
   setIntegralSpec: React.Dispatch<React.SetStateAction<IntegralSpec>>;
+  setLineIntegralSpec: React.Dispatch<React.SetStateAction<LineIntegralSpec>>;
+  loadLinePreset: (preset: LineIntegralPreset) => void;
   updateViewOptions: (patch: Partial<ViewOptions>) => void;
   loadExerciseIntoStudio: (ex: SolidExercise) => void;
   loadExerciseIntoIntegral: (ex: SolidExercise) => void;
@@ -162,6 +171,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [bounds, setBoundsState] = useState<BoundingBox3D>(DEFAULT_EXERCISE.bounds);
   const [activeSource, setActiveSource] = useState<'equations' | 'integral'>('equations');
   const [integralSpec, setIntegralSpec] = useState<IntegralSpec>(DEFAULT_EXERCISE.solutionIntegral);
+  const [lineIntegralSpec, setLineIntegralSpec] = useState<LineIntegralSpec>(
+    LINE_INTEGRAL_PRESETS[0].spec
+  );
+  const [activeLinePresetId, setActiveLinePresetId] = useState<string | null>(
+    LINE_INTEGRAL_PRESETS[0].id
+  );
   const [activeExerciseTitle, setActiveExerciseTitle] = useState<string | null>(
     DEFAULT_EXERCISE.title
   );
@@ -616,6 +631,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setActiveSource('integral');
   }, []);
 
+  const loadLinePreset = useCallback((preset: LineIntegralPreset) => {
+    setLineIntegralSpec({
+      mode: preset.spec.mode,
+      curve: { ...preset.spec.curve },
+      scalarIntegrand: preset.spec.scalarIntegrand,
+      vectorField: { ...preset.spec.vectorField },
+    });
+    setActiveLinePresetId(preset.id);
+  }, []);
+
   const markExerciseCompleted = useCallback((id: string) => {
     setCompletedExerciseIds((prev) => {
       if (prev.includes(id)) return prev;
@@ -632,6 +657,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     bounds,
     activeSource,
     integralSpec,
+    lineIntegralSpec,
+    activeLinePresetId,
     viewOptions,
     solidModel,
     sliceData,
@@ -657,6 +684,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     applyDomainScale,
     setActiveSource,
     setIntegralSpec,
+    setLineIntegralSpec,
+    loadLinePreset,
     updateViewOptions,
     loadExerciseIntoStudio,
     loadExerciseIntoIntegral,

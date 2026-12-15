@@ -10,6 +10,8 @@ import {
   View,
 } from 'react-native';
 import {
+  BoundingBox3D,
+  EMPTY_MESH,
   Projection2DData,
   SliceAxis,
   SliceData,
@@ -67,8 +69,18 @@ function clampLabel(pos: AxisScreenPos, width: number, height: number): AxisScre
   };
 }
 
+const DEFAULT_VIEWPORT_BOUNDS: BoundingBox3D = {
+  minX: -2,
+  maxX: 2,
+  minY: -2,
+  maxY: 2,
+  minZ: 0,
+  maxZ: 3,
+};
+
 export function SolidViewport3D({
-  solidModel,
+  solidModel = null,
+  lineOverlay = null,
   showXY = false,
   showXZ = false,
   showYZ = false,
@@ -110,14 +122,20 @@ export function SolidViewport3D({
     panOffset: [0, 0, 0] as Vec3,
   });
 
+  const effectiveBounds = useMemo<BoundingBox3D>(() => {
+    if (solidModel && !solidModel.isEmpty) return solidModel.bounds;
+    if (lineOverlay && !lineOverlay.isEmpty) return lineOverlay.bounds;
+    return solidModel?.bounds ?? lineOverlay?.bounds ?? DEFAULT_VIEWPORT_BOUNDS;
+  }, [solidModel, lineOverlay]);
+
   const baseTarget: Vec3 = useMemo(() => {
-    const b = solidModel.bounds;
+    const b = effectiveBounds;
     return [
       (b.minX + b.maxX) * 0.5,
       (b.minY + b.maxY) * 0.5,
       (b.minZ + b.maxZ) * 0.5,
     ];
-  }, [solidModel.bounds]);
+  }, [effectiveBounds]);
 
   const [axisLabels, setAxisLabels] = useState<{
     x: AxisScreenPos;
@@ -135,14 +153,14 @@ export function SolidViewport3D({
     showWireframe,
     clipAtSlice,
     sliceData,
-    bounds: solidModel.bounds,
+    bounds: effectiveBounds,
   });
   renderPropsRef.current = {
     baseTarget,
     showWireframe,
     clipAtSlice,
     sliceData,
-    bounds: solidModel.bounds,
+    bounds: effectiveBounds,
   };
 
   const getClipPlane = useCallback((): {
@@ -254,19 +272,38 @@ export function SolidViewport3D({
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
-    renderer.setSolidMesh(solidModel.solidMesh);
-    renderer.setCreaseLines(solidModel.creaseEdges ?? null);
-    renderer.setBoundsAndGuides(solidModel.bounds, solidModel.wireframeEdges);
-    renderer.setReferenceMeshes(solidModel.referenceMeshes);
+    if (solidModel) {
+      renderer.setSolidMesh(solidModel.solidMesh);
+      renderer.setCreaseLines(solidModel.creaseEdges ?? null);
+      renderer.setBoundsAndGuides(effectiveBounds, solidModel.wireframeEdges);
+      renderer.setReferenceMeshes(solidModel.referenceMeshes);
+    } else {
+      renderer.setSolidMesh(EMPTY_MESH);
+      renderer.setCreaseLines(null);
+      renderer.setBoundsAndGuides(effectiveBounds, new Float32Array(0));
+      renderer.setReferenceMeshes([]);
+    }
     scheduleRender();
-  }, [solidModel, scheduleRender]);
+  }, [solidModel, effectiveBounds, scheduleRender]);
 
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
+    renderer.setLineOverlay(lineOverlay ?? null);
+    scheduleRender();
+  }, [lineOverlay, scheduleRender]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    if (!solidModel) {
+      renderer.setProjectionMeshes([], []);
+      scheduleRender();
+      return;
+    }
     const projMeshes: TriangleMesh[] = [];
     const outlines: Array<{ lines: Float32Array; color: [number, number, number] }> = [];
-    const b = solidModel.bounds;
+    const b = effectiveBounds;
 
     if (showXY) {
       projMeshes.push(solidModel.projections.XY.mesh3D);
@@ -291,7 +328,7 @@ export function SolidViewport3D({
     }
     renderer.setProjectionMeshes(projMeshes, outlines);
     scheduleRender();
-  }, [solidModel, showXY, showXZ, showYZ, scheduleRender]);
+  }, [solidModel, effectiveBounds, showXY, showXZ, showYZ, scheduleRender]);
 
   useEffect(() => {
     const renderer = rendererRef.current;
@@ -346,9 +383,12 @@ export function SolidViewport3D({
 
   const badgeLabel =
     subtitle ??
-    (solidModel.volumeEstimate > 0
+    (solidModel && solidModel.volumeEstimate > 0
       ? `Vol ≈ ${solidModel.volumeEstimate.toFixed(2)} u³`
       : 'Vista 3D');
+
+  const showEmptySolid = Boolean(solidModel?.isEmpty && (!lineOverlay || lineOverlay.isEmpty));
+  const showEmptyLine = Boolean(!solidModel && lineOverlay?.isEmpty);
 
   return (
     <View style={[styles.wrapper, { height }]} onLayout={handleLayout}>
@@ -491,11 +531,13 @@ export function SolidViewport3D({
         )}
       </View>
 
-      {solidModel.isEmpty && (
+      {(showEmptySolid || showEmptyLine) && (
         <View style={styles.emptyBanner} pointerEvents="none">
           <Ionicons name="alert-circle-outline" size={15} color="#FFFFFF" />
           <Text style={styles.emptyText}>
-            Región vacía en la caja actual. Revisa los signos (≤ / ≥) o la escala.
+            {showEmptyLine
+              ? 'Curva vacía o inválida. Revisa la parametrización r(t).'
+              : 'Región vacía en la caja actual. Revisa los signos (≤ / ≥) o la escala.'}
           </Text>
         </View>
       )}

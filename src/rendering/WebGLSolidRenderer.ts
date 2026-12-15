@@ -1,3 +1,4 @@
+import type { LineCurveOverlay3D } from '../domains/LineIntegrals';
 import { BoundingBox3D, TriangleMesh } from '../domains/SolidGeometry';
 import { lookAtMat4, Mat4, multiplyMat4, orbitCameraPosition, perspectiveMat4, Vec3 } from './math3d';
 
@@ -168,6 +169,11 @@ export class WebGLSolidRenderer {
   private wireframeBuf: LineBuffers | null = null;
   private sliceOutlineBuf: LineBuffers | null = null;
 
+  private curtainBuf: MeshBuffers | null = null;
+  private curveBuf: LineBuffers | null = null;
+  private arrowBuf: LineBuffers | null = null;
+  private vectorFieldBuf: LineBuffers | null = null;
+
   constructor(gl: WebGLRenderingContext & { endFrameEXP?: () => void }) {
     this.gl = gl;
     this.meshProg = createProgram(gl, MESH_VERTEX_SHADER, MESH_FRAGMENT_SHADER);
@@ -312,6 +318,46 @@ export class WebGLSolidRenderer {
       this.sliceOutlineBuf = this.uploadLines(contourLines, colors);
     } else {
       this.sliceOutlineBuf = null;
+    }
+  }
+
+  setLineOverlay(overlay: LineCurveOverlay3D | null): void {
+    this.deleteMesh(this.curtainBuf);
+    this.deleteLines(this.curveBuf);
+    this.deleteLines(this.arrowBuf);
+    this.deleteLines(this.vectorFieldBuf);
+    this.curtainBuf = null;
+    this.curveBuf = null;
+    this.arrowBuf = null;
+    this.vectorFieldBuf = null;
+
+    if (!overlay || overlay.isEmpty) return;
+
+    if (overlay.curtainMesh.vertexCount > 0) {
+      this.curtainBuf = this.uploadMesh(overlay.curtainMesh);
+    }
+    if (overlay.curveLines.length > 0) {
+      const count = overlay.curveLines.length / 3;
+      const cols = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        cols[i * 3] = 0.22;
+        cols[i * 3 + 1] = 0.74;
+        cols[i * 3 + 2] = 0.97;
+      }
+      this.curveBuf = this.uploadLines(overlay.curveLines, cols);
+    }
+    if (overlay.arrowLines.length > 0) {
+      const count = overlay.arrowLines.length / 3;
+      const cols = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        cols[i * 3] = 0.98;
+        cols[i * 3 + 1] = 0.75;
+        cols[i * 3 + 2] = 0.14;
+      }
+      this.arrowBuf = this.uploadLines(overlay.arrowLines, cols);
+    }
+    if (overlay.vectorFieldLines.length > 0) {
+      this.vectorFieldBuf = this.uploadLines(overlay.vectorFieldLines, overlay.vectorFieldColors);
     }
   }
 
@@ -504,7 +550,19 @@ export class WebGLSolidRenderer {
       this.drawLinesBuffer(this.sliceOutlineBuf, mvp, 1.0);
     }
 
+    if (this.curtainBuf) {
+      this.drawMeshBuffer(this.curtainBuf, mvp, eye, 0.36, false, [0, 0, 0, 0]);
+    }
     gl.depthMask(true);
+    if (this.vectorFieldBuf) {
+      this.drawLinesBuffer(this.vectorFieldBuf, mvp, 0.95);
+    }
+    if (this.curveBuf) {
+      this.drawLinesBuffer(this.curveBuf, mvp, 1.0);
+    }
+    if (this.arrowBuf) {
+      this.drawLinesBuffer(this.arrowBuf, mvp, 1.0);
+    }
     gl.disable(gl.BLEND);
 
     if (typeof gl.endFrameEXP === 'function') {
@@ -525,6 +583,10 @@ export class WebGLSolidRenderer {
     this.deleteLines(this.gridBuf);
     this.deleteLines(this.wireframeBuf);
     this.deleteLines(this.sliceOutlineBuf);
+    this.deleteMesh(this.curtainBuf);
+    this.deleteLines(this.curveBuf);
+    this.deleteLines(this.arrowBuf);
+    this.deleteLines(this.vectorFieldBuf);
     this.gl.deleteProgram(this.meshProg);
     this.gl.deleteProgram(this.lineProg);
   }

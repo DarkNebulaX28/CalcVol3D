@@ -22,13 +22,13 @@ export default function TabLayout() {
         },
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.textSubtle,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700' },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Sólido 3D',
+          title: 'Sólido',
           headerTitle: 'CalcVol 3D',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
@@ -47,6 +47,20 @@ export default function TabLayout() {
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'calculator' : 'calculator-outline'}
+              size={size}
+              color={String(color)}
+            />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="line"
+        options={{
+          title: 'Línea',
+          headerTitle: 'Integrales de Línea',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'analytics' : 'analytics-outline'}
               size={size}
               color={String(color)}
             />
