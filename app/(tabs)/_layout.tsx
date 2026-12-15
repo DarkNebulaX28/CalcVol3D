@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import React from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BrandMark } from '../../src/components/BrandMark';
 import { COLORS } from '../../src/theme/tokens';
 import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
 
@@ -42,7 +43,7 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Sólido',
-          headerTitle: 'CalcVol 3D',
+          headerTitle: () => <BrandMark size={26} showName />,
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'cube' : 'cube-outline'}
