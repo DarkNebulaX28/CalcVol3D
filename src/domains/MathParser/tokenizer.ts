@@ -136,7 +136,7 @@ function isAlpha(ch: string): boolean {
   return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_';
 }
 
-const KNOWN_VARIABLES = new Set(['x', 'y', 'z', 'r', 'theta', 'rho', 'phi']);
+const KNOWN_VARIABLES = new Set(['x', 'y', 'z', 'r', 'theta', 'rho', 'phi', 't', 'u', 'v']);
 
 function splitCombinedIdentifier(word: string, startPos: number): Token[] {
   const lower = word.toLowerCase();
@@ -196,7 +196,7 @@ function splitCombinedIdentifier(word: string, startPos: number): Token[] {
     }
 
     throw new MathParseError(
-      `Identificador desconocido "${word}" en la posición ${startPos + 1}. Usa variables como x, y, z, r, theta, rho, phi o funciones como sqrt, sin, cos.`,
+      `Identificador desconocido "${word}" en la posición ${startPos + 1}. Usa variables como x, y, z, r, theta, rho, phi, t, u, v o funciones como sqrt, sin, cos.`,
       startPos + idx
     );
   }
