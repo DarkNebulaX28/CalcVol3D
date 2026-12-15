@@ -22,6 +22,7 @@ const MESH_FRAGMENT_SHADER = `
   varying vec3 vNormal;
   varying vec3 vColor;
   varying vec3 vWorldPos;
+  uniform vec3 uEyePos;
   uniform vec3 uLightDir1;
   uniform vec3 uLightDir2;
   uniform float uAlpha;
@@ -34,10 +35,23 @@ const MESH_FRAGMENT_SHADER = `
       }
     }
     vec3 N = normalize(vNormal);
-    float d1 = abs(dot(N, normalize(uLightDir1)));
-    float d2 = abs(dot(N, normalize(uLightDir2)));
-    float lighting = 0.34 + 0.48 * d1 + 0.22 * d2;
-    vec3 litColor = clamp(vColor * lighting, 0.0, 1.0);
+    vec3 V = normalize(uEyePos - vWorldPos);
+    if (dot(N, V) < 0.0) {
+      N = -N;
+    }
+
+    vec3 L1 = normalize(uLightDir1);
+    vec3 L2 = normalize(uLightDir2);
+
+    float diff1 = max(dot(N, L1), 0.0);
+    float diff2 = max(dot(N, L2), 0.0);
+
+    vec3 H1 = normalize(L1 + V);
+    float spec = pow(max(dot(N, H1), 0.0), 28.0) * 0.22;
+    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.12;
+
+    float lighting = 0.28 + 0.56 * diff1 + 0.24 * diff2;
+    vec3 litColor = clamp(vColor * lighting + vec3(spec + rim * 0.7), 0.0, 1.0);
     gl_FragColor = vec4(litColor, uAlpha);
   }
 `;
@@ -121,8 +135,30 @@ export class WebGLSolidRenderer {
   private readonly meshProg: WebGLProgram;
   private readonly lineProg: WebGLProgram;
 
+  // Cached attribute & uniform locations
+  private readonly meshLocs: {
+    aPos: number;
+    aNorm: number;
+    aCol: number;
+    uMVP: WebGLUniformLocation | null;
+    uEyePos: WebGLUniformLocation | null;
+    uLightDir1: WebGLUniformLocation | null;
+    uLightDir2: WebGLUniformLocation | null;
+    uAlpha: WebGLUniformLocation | null;
+    uClipEnabled: WebGLUniformLocation | null;
+    uClipPlane: WebGLUniformLocation | null;
+  };
+
+  private readonly lineLocs: {
+    aPos: number;
+    aCol: number;
+    uMVP: WebGLUniformLocation | null;
+    uAlpha: WebGLUniformLocation | null;
+  };
+
   private solidBuf: MeshBuffers | null = null;
   private projBuffers: MeshBuffers[] = [];
+  private projLineBuffers: LineBuffers[] = [];
   private refBuffers: MeshBuffers[] = [];
   private sliceBuf: MeshBuffers | null = null;
 
@@ -135,20 +171,42 @@ export class WebGLSolidRenderer {
     this.gl = gl;
     this.meshProg = createProgram(gl, MESH_VERTEX_SHADER, MESH_FRAGMENT_SHADER);
     this.lineProg = createProgram(gl, LINE_VERTEX_SHADER, LINE_FRAGMENT_SHADER);
+
+    this.meshLocs = {
+      aPos: gl.getAttribLocation(this.meshProg, 'aPosition'),
+      aNorm: gl.getAttribLocation(this.meshProg, 'aNormal'),
+      aCol: gl.getAttribLocation(this.meshProg, 'aColor'),
+      uMVP: gl.getUniformLocation(this.meshProg, 'uMVP'),
+      uEyePos: gl.getUniformLocation(this.meshProg, 'uEyePos'),
+      uLightDir1: gl.getUniformLocation(this.meshProg, 'uLightDir1'),
+      uLightDir2: gl.getUniformLocation(this.meshProg, 'uLightDir2'),
+      uAlpha: gl.getUniformLocation(this.meshProg, 'uAlpha'),
+      uClipEnabled: gl.getUniformLocation(this.meshProg, 'uClipEnabled'),
+      uClipPlane: gl.getUniformLocation(this.meshProg, 'uClipPlane'),
+    };
+
+    this.lineLocs = {
+      aPos: gl.getAttribLocation(this.lineProg, 'aPosition'),
+      aCol: gl.getAttribLocation(this.lineProg, 'aColor'),
+      uMVP: gl.getUniformLocation(this.lineProg, 'uMVP'),
+      uAlpha: gl.getUniformLocation(this.lineProg, 'uAlpha'),
+    };
   }
 
   private uploadMesh(mesh: TriangleMesh): MeshBuffers | null {
-    if (mesh.vertexCount === 0) return null;
+    if (mesh.vertexCount === 0 || this.gl.isContextLost()) return null;
     const gl = this.gl;
-    const posBuf = gl.createBuffer()!;
+    const posBuf = gl.createBuffer();
+    const normBuf = gl.createBuffer();
+    const colBuf = gl.createBuffer();
+    if (!posBuf || !normBuf || !colBuf) return null;
+
     gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.positions, gl.STATIC_DRAW);
 
-    const normBuf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.normals, gl.STATIC_DRAW);
 
-    const colBuf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, colBuf);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.colors, gl.STATIC_DRAW);
 
@@ -156,20 +214,22 @@ export class WebGLSolidRenderer {
   }
 
   private deleteMesh(buf: MeshBuffers | null): void {
-    if (!buf) return;
+    if (!buf || this.gl.isContextLost()) return;
     this.gl.deleteBuffer(buf.posBuf);
     this.gl.deleteBuffer(buf.normBuf);
     this.gl.deleteBuffer(buf.colBuf);
   }
 
   private uploadLines(positions: Float32Array, colors: Float32Array): LineBuffers | null {
-    if (positions.length === 0) return null;
+    if (positions.length === 0 || this.gl.isContextLost()) return null;
     const gl = this.gl;
-    const posBuf = gl.createBuffer()!;
+    const posBuf = gl.createBuffer();
+    const colBuf = gl.createBuffer();
+    if (!posBuf || !colBuf) return null;
+
     gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
     gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
 
-    const colBuf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, colBuf);
     gl.bufferData(gl.ARRAY_BUFFER, colors, gl.STATIC_DRAW);
 
@@ -177,7 +237,7 @@ export class WebGLSolidRenderer {
   }
 
   private deleteLines(buf: LineBuffers | null): void {
-    if (!buf) return;
+    if (!buf || this.gl.isContextLost()) return;
     this.gl.deleteBuffer(buf.posBuf);
     this.gl.deleteBuffer(buf.colBuf);
   }
@@ -187,11 +247,29 @@ export class WebGLSolidRenderer {
     this.solidBuf = this.uploadMesh(mesh);
   }
 
-  setProjectionMeshes(meshes: TriangleMesh[]): void {
+  setProjectionMeshes(
+    meshes: TriangleMesh[],
+    outlines: Array<{ lines: Float32Array; color: [number, number, number] }> = []
+  ): void {
     for (const b of this.projBuffers) this.deleteMesh(b);
     this.projBuffers = meshes
       .map((m) => this.uploadMesh(m))
       .filter((b): b is MeshBuffers => b !== null);
+
+    for (const lb of this.projLineBuffers) this.deleteLines(lb);
+    this.projLineBuffers = outlines
+      .map((o) => {
+        if (o.lines.length === 0) return null;
+        const count = o.lines.length / 3;
+        const cols = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+          cols[i * 3] = o.color[0];
+          cols[i * 3 + 1] = o.color[1];
+          cols[i * 3 + 2] = o.color[2];
+        }
+        return this.uploadLines(o.lines, cols);
+      })
+      .filter((b): b is LineBuffers => b !== null);
   }
 
   setReferenceMeshes(meshes: TriangleMesh[]): void {
@@ -211,8 +289,8 @@ export class WebGLSolidRenderer {
       const colors = new Float32Array(count * 3);
       for (let i = 0; i < count; i++) {
         colors[i * 3] = 1.0;
-        colors[i * 3 + 1] = 0.65;
-        colors[i * 3 + 2] = 0.15;
+        colors[i * 3 + 1] = 0.68;
+        colors[i * 3 + 2] = 0.2;
       }
       this.sliceOutlineBuf = this.uploadLines(contourLines, colors);
     } else {
@@ -225,7 +303,6 @@ export class WebGLSolidRenderer {
     this.deleteLines(this.gridBuf);
     this.deleteLines(this.wireframeBuf);
 
-    // Coordinate axes
     const xLen = Math.max(2.5, bounds.maxX + 0.8);
     const yLen = Math.max(2.5, bounds.maxY + 0.8);
     const zLen = Math.max(2.5, bounds.maxZ + 0.8);
@@ -245,7 +322,6 @@ export class WebGLSolidRenderer {
     ]);
     this.axesBuf = this.uploadLines(axesPos, axesCol);
 
-    // Base grid at z = bounds.minZ
     const gridPos: number[] = [];
     const gridCol: number[] = [];
     const gx0 = Math.floor(bounds.minX);
@@ -255,26 +331,29 @@ export class WebGLSolidRenderer {
     const gz = bounds.minZ;
     for (let x = gx0; x <= gx1; x++) {
       gridPos.push(x, bounds.minY, gz, x, bounds.maxY, gz);
-      gridCol.push(0.18, 0.24, 0.35, 0.18, 0.24, 0.35);
+      gridCol.push(0.16, 0.22, 0.33, 0.16, 0.22, 0.33);
     }
     for (let y = gy0; y <= gy1; y++) {
       gridPos.push(bounds.minX, y, gz, bounds.maxX, y, gz);
-      gridCol.push(0.18, 0.24, 0.35, 0.18, 0.24, 0.35);
+      gridCol.push(0.16, 0.22, 0.33, 0.16, 0.22, 0.33);
     }
     this.gridBuf = this.uploadLines(new Float32Array(gridPos), new Float32Array(gridCol));
 
-    // Wireframe bounding box
     const wfCount = wireframeEdges.length / 3;
     const wfCol = new Float32Array(wfCount * 3);
     for (let i = 0; i < wfCount; i++) {
-      wfCol[i * 3] = 0.28;
-      wfCol[i * 3 + 1] = 0.36;
-      wfCol[i * 3 + 2] = 0.5;
+      wfCol[i * 3] = 0.24;
+      wfCol[i * 3 + 1] = 0.32;
+      wfCol[i * 3 + 2] = 0.46;
     }
     this.wireframeBuf = this.uploadLines(wireframeEdges, wfCol);
   }
 
-  computeMVP(state: RenderSceneState, width: number, height: number): Mat4 {
+  computeCameraAndMVP(
+    state: RenderSceneState,
+    width: number,
+    height: number
+  ): { mvp: Mat4; eye: Vec3 } {
     const aspect = height > 0 ? width / height : 1;
     const proj = perspectiveMat4((42 * Math.PI) / 180, aspect, 0.1, 120);
     const eye = orbitCameraPosition(
@@ -284,84 +363,79 @@ export class WebGLSolidRenderer {
       state.target
     );
     const view = lookAtMat4(eye, state.target, [0, 0, 1]);
-    return multiplyMat4(proj, view);
+    return { mvp: multiplyMat4(proj, view), eye };
   }
 
   private drawMeshBuffer(
     buf: MeshBuffers,
     mvp: Mat4,
+    eye: Vec3,
     alpha: number,
     clipEnabled: boolean,
     clipPlane: [number, number, number, number]
   ): void {
     const gl = this.gl;
+    const L = this.meshLocs;
     gl.useProgram(this.meshProg);
 
-    const aPos = gl.getAttribLocation(this.meshProg, 'aPosition');
-    const aNorm = gl.getAttribLocation(this.meshProg, 'aNormal');
-    const aCol = gl.getAttribLocation(this.meshProg, 'aColor');
-
     gl.bindBuffer(gl.ARRAY_BUFFER, buf.posBuf);
-    gl.enableVertexAttribArray(aPos);
-    gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(L.aPos);
+    gl.vertexAttribPointer(L.aPos, 3, gl.FLOAT, false, 0, 0);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, buf.normBuf);
-    gl.enableVertexAttribArray(aNorm);
-    gl.vertexAttribPointer(aNorm, 3, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(L.aNorm);
+    gl.vertexAttribPointer(L.aNorm, 3, gl.FLOAT, false, 0, 0);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, buf.colBuf);
-    gl.enableVertexAttribArray(aCol);
-    gl.vertexAttribPointer(aCol, 3, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(L.aCol);
+    gl.vertexAttribPointer(L.aCol, 3, gl.FLOAT, false, 0, 0);
 
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.meshProg, 'uMVP'), false, mvp);
-    gl.uniform3f(gl.getUniformLocation(this.meshProg, 'uLightDir1'), 0.6, 0.5, 0.9);
-    gl.uniform3f(gl.getUniformLocation(this.meshProg, 'uLightDir2'), -0.7, -0.4, 0.3);
-    gl.uniform1f(gl.getUniformLocation(this.meshProg, 'uAlpha'), alpha);
-    gl.uniform1f(gl.getUniformLocation(this.meshProg, 'uClipEnabled'), clipEnabled ? 1.0 : 0.0);
-    gl.uniform4f(
-      gl.getUniformLocation(this.meshProg, 'uClipPlane'),
-      clipPlane[0],
-      clipPlane[1],
-      clipPlane[2],
-      clipPlane[3]
-    );
+    gl.uniformMatrix4fv(L.uMVP, false, mvp);
+    gl.uniform3f(L.uEyePos, eye[0], eye[1], eye[2]);
+    gl.uniform3f(L.uLightDir1, 0.65, 0.55, 0.9);
+    gl.uniform3f(L.uLightDir2, -0.7, -0.4, 0.35);
+    gl.uniform1f(L.uAlpha, alpha);
+    gl.uniform1f(L.uClipEnabled, clipEnabled ? 1.0 : 0.0);
+    gl.uniform4f(L.uClipPlane, clipPlane[0], clipPlane[1], clipPlane[2], clipPlane[3]);
 
     gl.drawArrays(gl.TRIANGLES, 0, buf.vertexCount);
   }
 
   private drawLinesBuffer(buf: LineBuffers, mvp: Mat4, alpha: number): void {
     const gl = this.gl;
+    const L = this.lineLocs;
     gl.useProgram(this.lineProg);
 
-    const aPos = gl.getAttribLocation(this.lineProg, 'aPosition');
-    const aCol = gl.getAttribLocation(this.lineProg, 'aColor');
-
     gl.bindBuffer(gl.ARRAY_BUFFER, buf.posBuf);
-    gl.enableVertexAttribArray(aPos);
-    gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(L.aPos);
+    gl.vertexAttribPointer(L.aPos, 3, gl.FLOAT, false, 0, 0);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, buf.colBuf);
-    gl.enableVertexAttribArray(aCol);
-    gl.vertexAttribPointer(aCol, 3, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(L.aCol);
+    gl.vertexAttribPointer(L.aCol, 3, gl.FLOAT, false, 0, 0);
 
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.lineProg, 'uMVP'), false, mvp);
-    gl.uniform1f(gl.getUniformLocation(this.lineProg, 'uAlpha'), alpha);
+    gl.uniformMatrix4fv(L.uMVP, false, mvp);
+    gl.uniform1f(L.uAlpha, alpha);
 
     gl.drawArrays(gl.LINES, 0, buf.vertexCount);
   }
 
   render(state: RenderSceneState, width: number, height: number): Mat4 {
     const gl = this.gl;
+    if (gl.isContextLost()) {
+      return new Float32Array(16);
+    }
+
     const fbW = gl.drawingBufferWidth || width;
     const fbH = gl.drawingBufferHeight || height;
     gl.viewport(0, 0, fbW, fbH);
-    gl.clearColor(0.043, 0.063, 0.125, 1.0);
+    gl.clearColor(0.039, 0.059, 0.118, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
 
-    const mvp = this.computeMVP(state, fbW, fbH);
+    const { mvp, eye } = this.computeCameraAndMVP(state, fbW, fbH);
 
     // 1. Opaque guides
     gl.disable(gl.BLEND);
@@ -374,7 +448,7 @@ export class WebGLSolidRenderer {
 
     // 2. Opaque main solid
     if (this.solidBuf) {
-      this.drawMeshBuffer(this.solidBuf, mvp, 1.0, state.clipEnabled, state.clipPlane);
+      this.drawMeshBuffer(this.solidBuf, mvp, eye, 1.0, state.clipEnabled, state.clipPlane);
     }
 
     // 3. Translucent overlays (projections, reference surfaces, slice)
@@ -383,13 +457,16 @@ export class WebGLSolidRenderer {
     gl.depthMask(false);
 
     for (const pb of this.projBuffers) {
-      this.drawMeshBuffer(pb, mvp, 0.35, false, [0, 0, 0, 0]);
+      this.drawMeshBuffer(pb, mvp, eye, 0.34, false, [0, 0, 0, 0]);
+    }
+    for (const plb of this.projLineBuffers) {
+      this.drawLinesBuffer(plb, mvp, 0.9);
     }
     for (const rb of this.refBuffers) {
-      this.drawMeshBuffer(rb, mvp, 0.18, false, [0, 0, 0, 0]);
+      this.drawMeshBuffer(rb, mvp, eye, 0.16, false, [0, 0, 0, 0]);
     }
     if (this.sliceBuf) {
-      this.drawMeshBuffer(this.sliceBuf, mvp, 0.55, false, [0, 0, 0, 0]);
+      this.drawMeshBuffer(this.sliceBuf, mvp, eye, 0.52, false, [0, 0, 0, 0]);
     }
     if (this.sliceOutlineBuf) {
       this.drawLinesBuffer(this.sliceOutlineBuf, mvp, 1.0);
@@ -405,8 +482,10 @@ export class WebGLSolidRenderer {
   }
 
   dispose(): void {
+    if (this.gl.isContextLost()) return;
     this.deleteMesh(this.solidBuf);
     this.projBuffers.forEach((b) => this.deleteMesh(b));
+    this.projLineBuffers.forEach((b) => this.deleteLines(b));
     this.refBuffers.forEach((b) => this.deleteMesh(b));
     this.deleteMesh(this.sliceBuf);
     this.deleteLines(this.axesBuf);
