@@ -1,0 +1,585 @@
+export function buildWebViewSceneHtml(): string {
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #060A14; touch-action: none; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .axis-pill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    padding: 1px 5px;
+    border-radius: 6px;
+    background: rgba(8, 13, 26, 0.72);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px;
+    font-weight: 800;
+    pointer-events: none;
+    will-change: transform;
+    display: none;
+  }
+  #lbl-x { color: #F87171; }
+  #lbl-y { color: #34D399; }
+  #lbl-z { color: #38BDF8; }
+  #fallback {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    color: #FCA5A5;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 13px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="lbl-x" class="axis-pill">X</div>
+<div id="lbl-y" class="axis-pill">Y</div>
+<div id="lbl-z" class="axis-pill">Z</div>
+<div id="fallback">WebGL no está disponible en este dispositivo.</div>
+<script>
+(function () {
+  var canvas = document.getElementById('gl');
+  var fallbackEl = document.getElementById('fallback');
+  var lblX = document.getElementById('lbl-x');
+  var lblY = document.getElementById('lbl-y');
+  var lblZ = document.getElementById('lbl-z');
+
+  var gl = canvas.getContext('webgl', {
+    antialias: true,
+    alpha: false,
+    depth: true,
+    powerPreference: 'high-performance'
+  }) || canvas.getContext('experimental-webgl', { antialias: true, alpha: false });
+
+  if (!gl) {
+    fallbackEl.style.display = 'flex';
+    return;
+  }
+
+  function postRN(obj) {
+    try {
+      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+        window.ReactNativeWebView.postMessage(JSON.stringify(obj));
+      }
+    } catch (e) {}
+  }
+
+  function b64ToF32(b64) {
+    if (!b64) return new Float32Array(0);
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new Float32Array(bytes.buffer);
+  }
+
+  var MESH_VS = [
+    'attribute vec3 aPosition;',
+    'attribute vec3 aNormal;',
+    'attribute vec3 aColor;',
+    'uniform mat4 uMVP;',
+    'varying vec3 vNormal;',
+    'varying vec3 vColor;',
+    'varying vec3 vWorldPos;',
+    'void main() {',
+    '  vNormal = aNormal;',
+    '  vColor = aColor;',
+    '  vWorldPos = aPosition;',
+    '  gl_Position = uMVP * vec4(aPosition, 1.0);',
+    '}'
+  ].join('\n');
+
+  var MESH_FS = [
+    'precision mediump float;',
+    'varying vec3 vNormal;',
+    'varying vec3 vColor;',
+    'varying vec3 vWorldPos;',
+    'uniform vec3 uEyePos;',
+    'uniform vec3 uLightDir1;',
+    'uniform vec3 uLightDir2;',
+    'uniform float uAlpha;',
+    'uniform float uClipEnabled;',
+    'uniform vec4 uClipPlane;',
+    'void main() {',
+    '  if (uClipEnabled > 0.5) {',
+    '    if (dot(vWorldPos, uClipPlane.xyz) > uClipPlane.w) discard;',
+    '  }',
+    '  vec3 N = normalize(vNormal);',
+    '  vec3 V = normalize(uEyePos - vWorldPos);',
+    '  if (dot(N, V) < 0.0) N = -N;',
+    '  vec3 L1 = normalize(uLightDir1);',
+    '  vec3 L2 = normalize(uLightDir2);',
+    '  float diff1 = max(dot(N, L1), 0.0);',
+    '  float diff2 = max(dot(N, L2), 0.0);',
+    '  vec3 H1 = normalize(L1 + V);',
+    '  float spec = pow(max(dot(N, H1), 0.0), 28.0) * 0.22;',
+    '  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.12;',
+    '  float lighting = 0.28 + 0.56 * diff1 + 0.24 * diff2;',
+    '  vec3 litColor = clamp(vColor * lighting + vec3(spec + rim * 0.7), 0.0, 1.0);',
+    '  gl_FragColor = vec4(litColor, uAlpha);',
+    '}'
+  ].join('\n');
+
+  var LINE_VS = [
+    'attribute vec3 aPosition;',
+    'attribute vec3 aColor;',
+    'uniform mat4 uMVP;',
+    'varying vec3 vColor;',
+    'void main() {',
+    '  vColor = aColor;',
+    '  gl_Position = uMVP * vec4(aPosition, 1.0);',
+    '}'
+  ].join('\n');
+
+  var LINE_FS = [
+    'precision mediump float;',
+    'varying vec3 vColor;',
+    'uniform float uAlpha;',
+    'void main() {',
+    '  gl_FragColor = vec4(vColor, uAlpha);',
+    '}'
+  ].join('\n');
+
+  function compileShader(type, src) {
+    var s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  }
+
+  function createProg(vs, fs) {
+    var p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    return p;
+  }
+
+  var meshProg = createProg(MESH_VS, MESH_FS);
+  var lineProg = createProg(LINE_VS, LINE_FS);
+
+  var mLoc = {
+    aPos: gl.getAttribLocation(meshProg, 'aPosition'),
+    aNorm: gl.getAttribLocation(meshProg, 'aNormal'),
+    aCol: gl.getAttribLocation(meshProg, 'aColor'),
+    uMVP: gl.getUniformLocation(meshProg, 'uMVP'),
+    uEyePos: gl.getUniformLocation(meshProg, 'uEyePos'),
+    uLightDir1: gl.getUniformLocation(meshProg, 'uLightDir1'),
+    uLightDir2: gl.getUniformLocation(meshProg, 'uLightDir2'),
+    uAlpha: gl.getUniformLocation(meshProg, 'uAlpha'),
+    uClipEnabled: gl.getUniformLocation(meshProg, 'uClipEnabled'),
+    uClipPlane: gl.getUniformLocation(meshProg, 'uClipPlane')
+  };
+
+  var lLoc = {
+    aPos: gl.getAttribLocation(lineProg, 'aPosition'),
+    aCol: gl.getAttribLocation(lineProg, 'aColor'),
+    uMVP: gl.getUniformLocation(lineProg, 'uMVP'),
+    uAlpha: gl.getUniformLocation(lineProg, 'uAlpha')
+  };
+
+  function mulMat4(a, b) {
+    var out = new Float32Array(16);
+    for (var col = 0; col < 4; col++) {
+      for (var row = 0; row < 4; row++) {
+        out[col * 4 + row] =
+          a[row] * b[col * 4] +
+          a[4 + row] * b[col * 4 + 1] +
+          a[8 + row] * b[col * 4 + 2] +
+          a[12 + row] * b[col * 4 + 3];
+      }
+    }
+    return out;
+  }
+
+  function perspective(fov, aspect, near, far) {
+    var f = 1.0 / Math.tan(fov / 2);
+    var nf = 1 / (near - far);
+    var out = new Float32Array(16);
+    out[0] = f / (aspect || 1);
+    out[5] = f;
+    out[10] = (far + near) * nf;
+    out[11] = -1;
+    out[14] = 2 * far * near * nf;
+    return out;
+  }
+
+  function lookAt(eye, target) {
+    var zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
+    var zLen = Math.hypot(zx, zy, zz) || 1;
+    zx /= zLen; zy /= zLen; zz /= zLen;
+    var xx = -zy, xy = zx, xz = 0;
+    var xLen = Math.hypot(xx, xy);
+    if (xLen < 1e-8) { xx = 1; xy = 0; xz = 0; } else { xx /= xLen; xy /= xLen; }
+    var yx = zy * xz - zz * xy;
+    var yy = zz * xx - zx * xz;
+    var yz = zx * xy - zy * xx;
+    var out = new Float32Array(16);
+    out[0] = xx; out[1] = yx; out[2] = zx;
+    out[4] = xy; out[5] = yy; out[6] = zy;
+    out[8] = xz; out[9] = yz; out[10] = zz;
+    out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+    out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+    out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+    out[15] = 1;
+    return out;
+  }
+
+  function projectToScreen(pt, mvp, w, h) {
+    var x = pt[0], y = pt[1], z = pt[2];
+    var cx = mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12];
+    var cy = mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13];
+    var cw = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
+    if (cw <= 1e-5) return null;
+    var nx = cx / cw, ny = cy / cw;
+    if (nx < -1.1 || nx > 1.1 || ny < -1.1 || ny > 1.1) return null;
+    var sx = Math.max(18, Math.min(w - 18, (nx * 0.5 + 0.5) * w));
+    var sy = Math.max(18, Math.min(h - 52, (0.5 - ny * 0.5) * h));
+    return [sx, sy];
+  }
+
+  function uploadMesh(enc) {
+    if (!enc || !enc.vertexCount) return null;
+    var pos = b64ToF32(enc.positions);
+    var norm = b64ToF32(enc.normals);
+    var col = b64ToF32(enc.colors);
+    var pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+    var nb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, nb); gl.bufferData(gl.ARRAY_BUFFER, norm, gl.STATIC_DRAW);
+    var cb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, cb); gl.bufferData(gl.ARRAY_BUFFER, col, gl.STATIC_DRAW);
+    return { posBuf: pb, normBuf: nb, colBuf: cb, count: enc.vertexCount };
+  }
+
+  function deleteMesh(b) {
+    if (!b) return;
+    gl.deleteBuffer(b.posBuf);
+    gl.deleteBuffer(b.normBuf);
+    gl.deleteBuffer(b.colBuf);
+  }
+
+  function uploadLines(pos, col) {
+    if (!pos || pos.length === 0) return null;
+    var pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+    var cb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, cb); gl.bufferData(gl.ARRAY_BUFFER, col, gl.STATIC_DRAW);
+    return { posBuf: pb, colBuf: cb, count: pos.length / 3 };
+  }
+
+  function deleteLines(b) {
+    if (!b) return;
+    gl.deleteBuffer(b.posBuf);
+    gl.deleteBuffer(b.colBuf);
+  }
+
+  var state = {
+    az: 0.72,
+    el: 0.52,
+    dist: 8.5,
+    target: [0, 0, 1.5],
+    bounds: { minX: -2.4, maxX: 2.4, minY: -2.4, maxY: 2.4, minZ: 0, maxZ: 4.4 },
+    showWireframe: true,
+    clipEnabled: false,
+    clipPlane: [0, 0, 1, 0]
+  };
+
+  var solidBuf = null;
+  var projBufs = [];
+  var projLineBufs = [];
+  var refBufs = [];
+  var sliceBuf = null;
+  var sliceOutlineBuf = null;
+  var axesBuf = null;
+  var gridBuf = null;
+  var wfBuf = null;
+
+  function updateLabel(el, pos) {
+    if (!pos) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'block';
+    el.style.transform = 'translate3d(' + (pos[0] - 10).toFixed(1) + 'px,' + (pos[1] - 10).toFixed(1) + 'px,0)';
+  }
+
+  var rafPending = false;
+  function scheduleDraw() {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(function () {
+      rafPending = false;
+      draw();
+    });
+  }
+
+  function resizeIfNeeded() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    var w = canvas.clientWidth || 320;
+    var h = canvas.clientHeight || 260;
+    var pw = Math.round(w * dpr);
+    var ph = Math.round(h * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    return { cssW: w, cssH: h, pw: pw, ph: ph };
+  }
+
+  function drawMesh(b, mvp, eye, alpha, clipOn, clipPlane) {
+    gl.useProgram(meshProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.posBuf);
+    gl.enableVertexAttribArray(mLoc.aPos);
+    gl.vertexAttribPointer(mLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.normBuf);
+    gl.enableVertexAttribArray(mLoc.aNorm);
+    gl.vertexAttribPointer(mLoc.aNorm, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.colBuf);
+    gl.enableVertexAttribArray(mLoc.aCol);
+    gl.vertexAttribPointer(mLoc.aCol, 3, gl.FLOAT, false, 0, 0);
+
+    gl.uniformMatrix4fv(mLoc.uMVP, false, mvp);
+    gl.uniform3f(mLoc.uEyePos, eye[0], eye[1], eye[2]);
+    gl.uniform3f(mLoc.uLightDir1, 0.65, 0.55, 0.9);
+    gl.uniform3f(mLoc.uLightDir2, -0.7, -0.4, 0.35);
+    gl.uniform1f(mLoc.uAlpha, alpha);
+    gl.uniform1f(mLoc.uClipEnabled, clipOn ? 1.0 : 0.0);
+    gl.uniform4f(mLoc.uClipPlane, clipPlane[0], clipPlane[1], clipPlane[2], clipPlane[3]);
+    gl.drawArrays(gl.TRIANGLES, 0, b.count);
+  }
+
+  function drawLines(b, mvp, alpha) {
+    gl.useProgram(lineProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.posBuf);
+    gl.enableVertexAttribArray(lLoc.aPos);
+    gl.vertexAttribPointer(lLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.colBuf);
+    gl.enableVertexAttribArray(lLoc.aCol);
+    gl.vertexAttribPointer(lLoc.aCol, 3, gl.FLOAT, false, 0, 0);
+
+    gl.uniformMatrix4fv(lLoc.uMVP, false, mvp);
+    gl.uniform1f(lLoc.uAlpha, alpha);
+    gl.drawArrays(gl.LINES, 0, b.count);
+  }
+
+  function draw() {
+    var sz = resizeIfNeeded();
+    gl.viewport(0, 0, sz.pw, sz.ph);
+    gl.clearColor(0.039, 0.059, 0.118, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.disable(gl.CULL_FACE);
+
+    var el = Math.max(-1.48, Math.min(1.48, state.el));
+    var ce = Math.cos(el);
+    var eye = [
+      state.target[0] + state.dist * ce * Math.cos(state.az),
+      state.target[1] + state.dist * ce * Math.sin(state.az),
+      state.target[2] + state.dist * Math.sin(el)
+    ];
+    var mvp = mulMat4(perspective((42 * Math.PI) / 180, sz.pw / (sz.ph || 1), 0.1, 120), lookAt(eye, state.target));
+
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    if (gridBuf) drawLines(gridBuf, mvp, 1.0);
+    if (axesBuf) drawLines(axesBuf, mvp, 1.0);
+    if (state.showWireframe && wfBuf) drawLines(wfBuf, mvp, 1.0);
+
+    if (solidBuf) {
+      drawMesh(solidBuf, mvp, eye, 1.0, state.clipEnabled, state.clipPlane);
+    }
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+
+    for (var i = 0; i < projBufs.length; i++) drawMesh(projBufs[i], mvp, eye, 0.34, false, [0, 0, 0, 0]);
+    for (var j = 0; j < projLineBufs.length; j++) drawLines(projLineBufs[j], mvp, 0.9);
+    var refAlpha = solidBuf ? 0.28 : 0.78;
+    for (var k = 0; k < refBufs.length; k++) drawMesh(refBufs[k], mvp, eye, refAlpha, false, [0, 0, 0, 0]);
+    if (sliceBuf) drawMesh(sliceBuf, mvp, eye, 0.52, false, [0, 0, 0, 0]);
+    if (sliceOutlineBuf) drawLines(sliceOutlineBuf, mvp, 1.0);
+
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+
+    var b = state.bounds;
+    updateLabel(lblX, projectToScreen([Math.max(2.5, b.maxX + 0.7), 0, 0], mvp, sz.cssW, sz.cssH));
+    updateLabel(lblY, projectToScreen([0, Math.max(2.5, b.maxY + 0.7), 0], mvp, sz.cssW, sz.cssH));
+    updateLabel(lblZ, projectToScreen([0, 0, Math.max(2.5, b.maxZ + 0.7)], mvp, sz.cssW, sz.cssH));
+  }
+
+  function buildGuides(b, wfB64) {
+    deleteLines(axesBuf); deleteLines(gridBuf); deleteLines(wfBuf);
+    var xLen = Math.max(2.5, b.maxX + 0.8), yLen = Math.max(2.5, b.maxY + 0.8), zLen = Math.max(2.5, b.maxZ + 0.8);
+    var xMin = Math.min(0, b.minX - 0.3), yMin = Math.min(0, b.minY - 0.3), zMin = Math.min(0, b.minZ - 0.3);
+    axesBuf = uploadLines(
+      new Float32Array([xMin, 0, 0, xLen, 0, 0, 0, yMin, 0, 0, yLen, 0, 0, 0, zMin, 0, 0, zLen]),
+      new Float32Array([0.96, 0.38, 0.38, 0.96, 0.38, 0.38, 0.22, 0.86, 0.56, 0.22, 0.86, 0.56, 0.24, 0.68, 0.98, 0.24, 0.68, 0.98])
+    );
+    var gPos = [], gCol = [];
+    for (var x = Math.floor(b.minX); x <= Math.ceil(b.maxX); x++) {
+      gPos.push(x, b.minY, b.minZ, x, b.maxY, b.minZ);
+      gCol.push(0.16, 0.22, 0.33, 0.16, 0.22, 0.33);
+    }
+    for (var y = Math.floor(b.minY); y <= Math.ceil(b.maxY); y++) {
+      gPos.push(b.minX, y, b.minZ, b.maxX, y, b.minZ);
+      gCol.push(0.16, 0.22, 0.33, 0.16, 0.22, 0.33);
+    }
+    gridBuf = uploadLines(new Float32Array(gPos), new Float32Array(gCol));
+
+    var wfPos = b64ToF32(wfB64);
+    if (wfPos.length > 0) {
+      var wc = new Float32Array(wfPos.length);
+      for (var i = 0; i < wfPos.length / 3; i++) {
+        wc[i * 3] = 0.24; wc[i * 3 + 1] = 0.32; wc[i * 3 + 2] = 0.46;
+      }
+      wfBuf = uploadLines(wfPos, wc);
+    } else {
+      wfBuf = null;
+    }
+  }
+
+  // Touch & mouse orbit/pinch
+  var drag = { active: false, count: 0, sx: 0, sy: 0, az: 0, el: 0, pDist: 0, sDist: 8.5 };
+
+  canvas.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    postRN({ type: 'interact', active: true });
+    var t = e.touches;
+    drag.active = true;
+    drag.count = t.length;
+    drag.az = state.az;
+    drag.el = state.el;
+    drag.sDist = state.dist;
+    if (t.length >= 2) {
+      drag.pDist = Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    } else {
+      drag.sx = t[0].clientX;
+      drag.sy = t[0].clientY;
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    var t = e.touches;
+    if (t.length !== drag.count) {
+      drag.count = t.length;
+      drag.az = state.az;
+      drag.el = state.el;
+      drag.sDist = state.dist;
+      if (t.length >= 2) {
+        drag.pDist = Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+      } else if (t.length === 1) {
+        drag.sx = t[0].clientX;
+        drag.sy = t[0].clientY;
+      }
+      return;
+    }
+    if (t.length >= 2) {
+      var d = Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+      if (drag.pDist > 10) {
+        state.dist = Math.max(3.0, Math.min(24, drag.sDist * (drag.pDist / Math.max(10, d))));
+      }
+    } else if (t.length === 1) {
+      state.az = drag.az - (t[0].clientX - drag.sx) * 0.011;
+      state.el = Math.max(-1.45, Math.min(1.45, drag.el + (t[0].clientY - drag.sy) * 0.01));
+      postRN({ type: 'preset', value: 'custom' });
+    }
+    scheduleDraw();
+  }, { passive: false });
+
+  function endTouch() {
+    drag.active = false;
+    postRN({ type: 'interact', active: false });
+  }
+  canvas.addEventListener('touchend', endTouch);
+  canvas.addEventListener('touchcancel', endTouch);
+
+  window.addEventListener('resize', scheduleDraw);
+
+  window.__calcvol = {
+    setScene: function (p) {
+      state.bounds = p.bounds;
+      state.target = [
+        (p.bounds.minX + p.bounds.maxX) * 0.5,
+        (p.bounds.minY + p.bounds.maxY) * 0.5,
+        (p.bounds.minZ + p.bounds.maxZ) * 0.5
+      ];
+      deleteMesh(solidBuf);
+      solidBuf = uploadMesh(p.solid);
+
+      for (var i = 0; i < refBufs.length; i++) deleteMesh(refBufs[i]);
+      refBufs = (p.refs || []).map(uploadMesh).filter(Boolean);
+
+      for (var j = 0; j < projBufs.length; j++) deleteMesh(projBufs[j]);
+      projBufs = (p.projs || []).map(uploadMesh).filter(Boolean);
+
+      for (var k = 0; k < projLineBufs.length; k++) deleteLines(projLineBufs[k]);
+      projLineBufs = (p.projLines || []).map(function (o) {
+        var pos = b64ToF32(o.lines);
+        if (!pos.length) return null;
+        var col = new Float32Array(pos.length);
+        for (var q = 0; q < pos.length / 3; q++) {
+          col[q * 3] = o.color[0]; col[q * 3 + 1] = o.color[1]; col[q * 3 + 2] = o.color[2];
+        }
+        return uploadLines(pos, col);
+      }).filter(Boolean);
+
+      deleteMesh(sliceBuf);
+      sliceBuf = p.slice ? uploadMesh(p.slice) : null;
+
+      deleteLines(sliceOutlineBuf);
+      if (p.sliceLines) {
+        var sp = b64ToF32(p.sliceLines);
+        if (sp.length) {
+          var sc = new Float32Array(sp.length);
+          for (var m = 0; m < sp.length / 3; m++) {
+            sc[m * 3] = 1.0; sc[m * 3 + 1] = 0.68; sc[m * 3 + 2] = 0.2;
+          }
+          sliceOutlineBuf = uploadLines(sp, sc);
+        } else {
+          sliceOutlineBuf = null;
+        }
+      } else {
+        sliceOutlineBuf = null;
+      }
+
+      buildGuides(p.bounds, p.wireframe);
+      scheduleDraw();
+    },
+    setVisuals: function (v) {
+      state.showWireframe = !!v.showWireframe;
+      state.clipEnabled = !!v.clipEnabled;
+      state.clipPlane = v.clipPlane || [0, 0, 1, 0];
+      scheduleDraw();
+    },
+    setCamera: function (c) {
+      state.az = c.azimuth;
+      state.el = c.elevation;
+      state.dist = c.distance;
+      scheduleDraw();
+    },
+    zoom: function (delta) {
+      state.dist = Math.max(3.0, Math.min(24, state.dist + delta));
+      scheduleDraw();
+    }
+  };
+
+  draw();
+  postRN({ type: 'ready' });
+})();
+</script>
+</body>
+</html>`;
+}

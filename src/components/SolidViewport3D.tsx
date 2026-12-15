@@ -1,27 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
-import { ExpoWebGLRenderingContext, GLView } from 'expo-gl';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
-  LayoutChangeEvent,
-  PanResponder,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { WebView, WebViewMessageEvent, WebViewProps } from 'react-native-webview';
 import {
   Projection2DData,
   SliceAxis,
   SliceData,
   SolidModel,
-  TriangleMesh,
 } from '../domains/SolidGeometry';
-import { projectToScreen, Vec3, WebGLSolidRenderer } from '../rendering';
+import {
+  buildWebViewSceneHtml,
+  encodeMesh,
+  float32ToBase64,
+} from '../rendering';
 import { COLORS, RADII } from '../theme/tokens';
 
-interface SolidViewport3DProps {
+export interface SolidViewport3DProps {
   solidModel: SolidModel;
   showXY?: boolean;
   showXZ?: boolean;
@@ -34,12 +35,6 @@ interface SolidViewport3DProps {
   isExpanded?: boolean;
   onToggleExpand?: () => void;
   onInteractChange?: (interacting: boolean) => void;
-}
-
-interface AxisScreenPos {
-  x: number;
-  y: number;
-  visible: boolean;
 }
 
 type CameraPreset = 'iso' | 'xy' | 'xz' | 'yz' | 'custom';
@@ -74,15 +69,13 @@ function lift2DContourTo3D(
   return out;
 }
 
-function clampLabel(pos: AxisScreenPos, width: number, height: number): AxisScreenPos {
-  if (!pos.visible) return pos;
-  const pad = 18;
-  return {
-    x: Math.max(pad, Math.min(width - pad, pos.x)),
-    y: Math.max(pad, Math.min(height - 52, pos.y)),
-    visible: true,
-  };
+interface WebViewHandle {
+  injectJavaScript: (script: string) => void;
 }
+
+const RNWebView = WebView as unknown as React.ComponentType<
+  WebViewProps & { ref?: React.Ref<WebViewHandle> }
+>;
 
 export function SolidViewport3D({
   solidModel,
@@ -98,11 +91,11 @@ export function SolidViewport3D({
   onToggleExpand,
   onInteractChange,
 }: SolidViewport3DProps) {
-  const rendererRef = useRef<WebGLSolidRenderer | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const [glError, setGlError] = useState<string | null>(null);
+  const webviewRef = useRef<WebViewHandle | null>(null);
+  const readyRef = useRef(false);
   const [activePreset, setActivePreset] = useState<CameraPreset>('iso');
-  const sizeRef = useRef({ width: 320, height });
+
+  const sceneHtml = useMemo(() => buildWebViewSceneHtml(), []);
 
   const hintOpacity = useRef(new Animated.Value(1)).current;
   const hintDismissedRef = useRef(false);
@@ -118,351 +111,125 @@ export function SolidViewport3D({
     }).start();
   }, [hintOpacity]);
 
-  const cameraRef = useRef({
-    azimuth: 0.72,
-    elevation: 0.52,
-    distance: 8.5,
-  });
-
-  const target: Vec3 = useMemo(() => {
+  const buildScenePayload = useCallback(() => {
     const b = solidModel.bounds;
-    return [
-      (b.minX + b.maxX) * 0.5,
-      (b.minY + b.maxY) * 0.5,
-      (b.minZ + b.maxZ) * 0.5,
-    ];
-  }, [solidModel.bounds]);
-
-  const [axisLabels, setAxisLabels] = useState<{
-    x: AxisScreenPos;
-    y: AxisScreenPos;
-    z: AxisScreenPos;
-  }>({
-    x: { x: -100, y: -100, visible: false },
-    y: { x: -100, y: -100, visible: false },
-    z: { x: -100, y: -100, visible: false },
-  });
-  const lastLabelsRef = useRef(axisLabels);
-
-  const renderPropsRef = useRef({
-    target,
-    showWireframe,
-    clipAtSlice,
-    sliceData,
-    bounds: solidModel.bounds,
-  });
-  renderPropsRef.current = {
-    target,
-    showWireframe,
-    clipAtSlice,
-    sliceData,
-    bounds: solidModel.bounds,
-  };
-
-  const getClipPlane = useCallback((): {
-    enabled: boolean;
-    plane: [number, number, number, number];
-  } => {
-    const { clipAtSlice: clip, sliceData: slice } = renderPropsRef.current;
-    if (!clip || !slice) {
-      return { enabled: false, plane: [0, 0, 1, 0] };
-    }
-    const axis: SliceAxis = slice.axis;
-    if (axis === 'Z') return { enabled: true, plane: [0, 0, 1, slice.value] };
-    if (axis === 'Y') return { enabled: true, plane: [0, 1, 0, slice.value] };
-    return { enabled: true, plane: [1, 0, 0, slice.value] };
-  }, []);
-
-  const drawFrameNow = useCallback(() => {
-    const renderer = rendererRef.current;
-    if (!renderer) return;
-    const { width, height: h } = sizeRef.current;
-    const { target: tgt, showWireframe: wf, bounds: b } = renderPropsRef.current;
-    const { enabled, plane } = getClipPlane();
-
-    const mvp = renderer.render(
-      {
-        cameraAzimuth: cameraRef.current.azimuth,
-        cameraElevation: cameraRef.current.elevation,
-        cameraDistance: cameraRef.current.distance,
-        target: tgt,
-        showWireframe: wf,
-        clipEnabled: enabled,
-        clipPlane: plane,
-      },
-      width,
-      h
-    );
-
-    const xTip: Vec3 = [Math.max(2.5, b.maxX + 0.7), 0, 0];
-    const yTip: Vec3 = [0, Math.max(2.5, b.maxY + 0.7), 0];
-    const zTip: Vec3 = [0, 0, Math.max(2.5, b.maxZ + 0.7)];
-
-    const nextX = clampLabel(projectToScreen(xTip, mvp, width, h), width, h);
-    const nextY = clampLabel(projectToScreen(yTip, mvp, width, h), width, h);
-    const nextZ = clampLabel(projectToScreen(zTip, mvp, width, h), width, h);
-    const prev = lastLabelsRef.current;
-
-    const moved =
-      Math.abs(nextX.x - prev.x.x) > 1.5 ||
-      Math.abs(nextX.y - prev.x.y) > 1.5 ||
-      Math.abs(nextY.x - prev.y.x) > 1.5 ||
-      Math.abs(nextY.y - prev.y.y) > 1.5 ||
-      Math.abs(nextZ.x - prev.z.x) > 1.5 ||
-      Math.abs(nextZ.y - prev.z.y) > 1.5 ||
-      nextX.visible !== prev.x.visible ||
-      nextY.visible !== prev.y.visible ||
-      nextZ.visible !== prev.z.visible;
-
-    if (moved) {
-      const next = { x: nextX, y: nextY, z: nextZ };
-      lastLabelsRef.current = next;
-      setAxisLabels(next);
-    }
-  }, [getClipPlane]);
-
-  const scheduleRender = useCallback(() => {
-    if (rafRef.current !== null) return;
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = null;
-      drawFrameNow();
-    });
-  }, [drawFrameNow]);
-
-  useEffect(() => {
-    const renderer = rendererRef.current;
-    if (!renderer) return;
-    renderer.setSolidMesh(solidModel.solidMesh);
-    renderer.setBoundsAndGuides(solidModel.bounds, solidModel.wireframeEdges);
-    renderer.setReferenceMeshes(solidModel.referenceMeshes);
-    scheduleRender();
-  }, [solidModel, scheduleRender]);
-
-  useEffect(() => {
-    const renderer = rendererRef.current;
-    if (!renderer) return;
-    const projMeshes: TriangleMesh[] = [];
-    const outlines: Array<{ lines: Float32Array; color: [number, number, number] }> = [];
-    const b = solidModel.bounds;
+    const projs = [];
+    const projLines: Array<{ lines: string; color: [number, number, number] }> = [];
 
     if (showXY) {
-      projMeshes.push(solidModel.projections.XY.mesh3D);
-      outlines.push({
-        lines: lift2DContourTo3D(solidModel.projections.XY, b.minX, b.minY, b.minZ),
+      projs.push(encodeMesh(solidModel.projections.XY.mesh3D));
+      projLines.push({
+        lines: float32ToBase64(
+          lift2DContourTo3D(solidModel.projections.XY, b.minX, b.minY, b.minZ)
+        ),
         color: [0.35, 0.85, 1.0],
       });
     }
     if (showXZ) {
-      projMeshes.push(solidModel.projections.XZ.mesh3D);
-      outlines.push({
-        lines: lift2DContourTo3D(solidModel.projections.XZ, b.minX, b.minY, b.minZ),
+      projs.push(encodeMesh(solidModel.projections.XZ.mesh3D));
+      projLines.push({
+        lines: float32ToBase64(
+          lift2DContourTo3D(solidModel.projections.XZ, b.minX, b.minY, b.minZ)
+        ),
         color: [0.3, 0.92, 0.68],
       });
     }
     if (showYZ) {
-      projMeshes.push(solidModel.projections.YZ.mesh3D);
-      outlines.push({
-        lines: lift2DContourTo3D(solidModel.projections.YZ, b.minX, b.minY, b.minZ),
+      projs.push(encodeMesh(solidModel.projections.YZ.mesh3D));
+      projLines.push({
+        lines: float32ToBase64(
+          lift2DContourTo3D(solidModel.projections.YZ, b.minX, b.minY, b.minZ)
+        ),
         color: [1.0, 0.82, 0.25],
       });
     }
-    renderer.setProjectionMeshes(projMeshes, outlines);
-    scheduleRender();
-  }, [solidModel, showXY, showXZ, showYZ, scheduleRender]);
 
-  useEffect(() => {
-    const renderer = rendererRef.current;
-    if (!renderer) return;
-    renderer.setSlice(
-      sliceData ? sliceData.mesh3D : null,
-      sliceData ? sliceData.contourLines3D : null
-    );
-    scheduleRender();
-  }, [sliceData, scheduleRender]);
-
-  useEffect(() => {
-    scheduleRender();
-  }, [showWireframe, clipAtSlice, height, scheduleRender]);
-
-  useEffect(() => {
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      rendererRef.current?.dispose();
-      rendererRef.current = null;
+    return {
+      bounds: b,
+      wireframe: float32ToBase64(solidModel.wireframeEdges),
+      solid: encodeMesh(solidModel.solidMesh),
+      refs: solidModel.referenceMeshes.map(encodeMesh),
+      projs,
+      projLines,
+      slice: sliceData ? encodeMesh(sliceData.mesh3D) : null,
+      sliceLines: sliceData ? float32ToBase64(sliceData.contourLines3D) : null,
     };
-  }, []);
+  }, [solidModel, showXY, showXZ, showYZ, sliceData]);
 
-  const latestSyncRef = useRef({
-    solidModel,
-    showXY,
-    showXZ,
-    showYZ,
-    sliceData,
-  });
-  latestSyncRef.current = { solidModel, showXY, showXZ, showYZ, sliceData };
+  const buildVisualsPayload = useCallback(() => {
+    let clipEnabled = false;
+    let clipPlane: [number, number, number, number] = [0, 0, 1, 0];
+    if (clipAtSlice && sliceData) {
+      clipEnabled = true;
+      const axis: SliceAxis = sliceData.axis;
+      if (axis === 'Z') clipPlane = [0, 0, 1, sliceData.value];
+      else if (axis === 'Y') clipPlane = [0, 1, 0, sliceData.value];
+      else clipPlane = [1, 0, 0, sliceData.value];
+    }
+    return { showWireframe, clipEnabled, clipPlane };
+  }, [clipAtSlice, showWireframe, sliceData]);
 
-  const handleContextCreate = useCallback(
-    (gl: ExpoWebGLRenderingContext) => {
-      try {
-        rendererRef.current?.dispose();
-        const renderer = new WebGLSolidRenderer(gl);
-        rendererRef.current = renderer;
+  const pushScene = useCallback(() => {
+    if (!readyRef.current || !webviewRef.current) return;
+    const payload = JSON.stringify(buildScenePayload());
+    webviewRef.current.injectJavaScript(
+      `window.__calcvol && window.__calcvol.setScene(${payload}); true;`
+    );
+  }, [buildScenePayload]);
 
-        const { solidModel: sm, showXY: xy, showXZ: xz, showYZ: yz, sliceData: sl } =
-          latestSyncRef.current;
-        renderer.setSolidMesh(sm.solidMesh);
-        renderer.setBoundsAndGuides(sm.bounds, sm.wireframeEdges);
-        renderer.setReferenceMeshes(sm.referenceMeshes);
+  const pushVisuals = useCallback(() => {
+    if (!readyRef.current || !webviewRef.current) return;
+    const payload = JSON.stringify(buildVisualsPayload());
+    webviewRef.current.injectJavaScript(
+      `window.__calcvol && window.__calcvol.setVisuals(${payload}); true;`
+    );
+  }, [buildVisualsPayload]);
 
-        const projMeshes: TriangleMesh[] = [];
-        const outlines: Array<{ lines: Float32Array; color: [number, number, number] }> = [];
-        if (xy) {
-          projMeshes.push(sm.projections.XY.mesh3D);
-          outlines.push({
-            lines: lift2DContourTo3D(sm.projections.XY, sm.bounds.minX, sm.bounds.minY, sm.bounds.minZ),
-            color: [0.35, 0.85, 1.0],
-          });
-        }
-        if (xz) {
-          projMeshes.push(sm.projections.XZ.mesh3D);
-          outlines.push({
-            lines: lift2DContourTo3D(sm.projections.XZ, sm.bounds.minX, sm.bounds.minY, sm.bounds.minZ),
-            color: [0.3, 0.92, 0.68],
-          });
-        }
-        if (yz) {
-          projMeshes.push(sm.projections.YZ.mesh3D);
-          outlines.push({
-            lines: lift2DContourTo3D(sm.projections.YZ, sm.bounds.minX, sm.bounds.minY, sm.bounds.minZ),
-            color: [1.0, 0.82, 0.25],
-          });
-        }
-        renderer.setProjectionMeshes(projMeshes, outlines);
-        renderer.setSlice(sl ? sl.mesh3D : null, sl ? sl.contourLines3D : null);
-        scheduleRender();
-      } catch (err) {
-        setGlError(
-          err instanceof Error ? err.message : 'No se pudo inicializar el visor WebGL.'
-        );
-      }
-    },
-    [scheduleRender]
-  );
+  useEffect(() => {
+    pushScene();
+  }, [pushScene]);
 
-  const dragState = useRef({
-    az: 0.72,
-    el: 0.52,
-    baseDx: 0,
-    baseDy: 0,
-    pinchDist: 0,
-    startZoom: 8.5,
-    touchCount: 0,
-  });
+  useEffect(() => {
+    pushVisuals();
+  }, [pushVisuals]);
 
   const onInteractRef = useRef(onInteractChange);
   onInteractRef.current = onInteractChange;
 
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: (evt) => {
-          onInteractRef.current?.(true);
-          dismissHint();
-          const touches = evt.nativeEvent.touches;
-          dragState.current.az = cameraRef.current.azimuth;
-          dragState.current.el = cameraRef.current.elevation;
-          dragState.current.startZoom = cameraRef.current.distance;
-          dragState.current.baseDx = 0;
-          dragState.current.baseDy = 0;
-          dragState.current.touchCount = touches ? touches.length : 1;
-          if (touches && touches.length >= 2) {
-            dragState.current.pinchDist = Math.hypot(
-              touches[0].pageX - touches[1].pageX,
-              touches[0].pageY - touches[1].pageY
-            );
-          } else {
-            dragState.current.pinchDist = 0;
-          }
-        },
-        onPanResponderMove: (evt, gestureState) => {
-          const touches = evt.nativeEvent.touches;
-          const count = touches ? touches.length : 1;
-
-          if (count !== dragState.current.touchCount) {
-            dragState.current.touchCount = count;
-            dragState.current.az = cameraRef.current.azimuth;
-            dragState.current.el = cameraRef.current.elevation;
-            dragState.current.startZoom = cameraRef.current.distance;
-            dragState.current.baseDx = gestureState.dx;
-            dragState.current.baseDy = gestureState.dy;
-            if (count >= 2 && touches) {
-              dragState.current.pinchDist = Math.hypot(
-                touches[0].pageX - touches[1].pageX,
-                touches[0].pageY - touches[1].pageY
-              );
-            } else {
-              dragState.current.pinchDist = 0;
-            }
-            return;
-          }
-
-          if (count >= 2 && touches) {
-            const dist = Math.hypot(
-              touches[0].pageX - touches[1].pageX,
-              touches[0].pageY - touches[1].pageY
-            );
-            if (dragState.current.pinchDist > 10) {
-              const scale = dragState.current.pinchDist / Math.max(10, dist);
-              cameraRef.current.distance = Math.max(
-                3.0,
-                Math.min(24, dragState.current.startZoom * scale)
-              );
-            }
-          } else {
-            const dx = gestureState.dx - dragState.current.baseDx;
-            const dy = gestureState.dy - dragState.current.baseDy;
-            cameraRef.current.azimuth = dragState.current.az - dx * 0.011;
-            cameraRef.current.elevation = Math.max(
-              -1.45,
-              Math.min(1.45, dragState.current.el + dy * 0.01)
-            );
-            setActivePreset('custom');
-          }
-          scheduleRender();
-        },
-        onPanResponderRelease: () => {
-          onInteractRef.current?.(false);
-        },
-        onPanResponderTerminate: () => {
-          onInteractRef.current?.(false);
-        },
-      }),
-    [dismissHint, scheduleRender]
+  const handleMessage = useCallback(
+    (event: WebViewMessageEvent) => {
+      try {
+        const msg = JSON.parse(event.nativeEvent.data);
+        if (msg.type === 'ready') {
+          readyRef.current = true;
+          pushScene();
+          pushVisuals();
+        } else if (msg.type === 'interact') {
+          onInteractRef.current?.(!!msg.active);
+          if (msg.active) dismissHint();
+        } else if (msg.type === 'preset' && msg.value === 'custom') {
+          setActivePreset('custom');
+        }
+      } catch {
+        // Ignore malformed messages
+      }
+    },
+    [dismissHint, pushScene, pushVisuals]
   );
 
-  const setPresetView = (preset: CameraPreset, az: number, el: number, dist = 8.5) => {
+  const setPresetView = (preset: CameraPreset, az: number, el: number, d = 8.5) => {
     setActivePreset(preset);
-    cameraRef.current = { azimuth: az, elevation: el, distance: dist };
-    scheduleRender();
+    if (!readyRef.current || !webviewRef.current) return;
+    webviewRef.current.injectJavaScript(
+      `window.__calcvol && window.__calcvol.setCamera({azimuth:${az},elevation:${el},distance:${d}}); true;`
+    );
   };
 
   const adjustZoom = (delta: number) => {
-    cameraRef.current.distance = Math.max(
-      3.0,
-      Math.min(24, cameraRef.current.distance + delta)
+    if (!readyRef.current || !webviewRef.current) return;
+    webviewRef.current.injectJavaScript(
+      `window.__calcvol && window.__calcvol.zoom(${delta}); true;`
     );
-    scheduleRender();
-  };
-
-  const handleLayout = (e: LayoutChangeEvent) => {
-    const { width, height: h } = e.nativeEvent.layout;
-    if (width > 0 && h > 0) {
-      sizeRef.current = { width, height: h };
-      scheduleRender();
-    }
   };
 
   const badgeLabel =
@@ -472,44 +239,21 @@ export function SolidViewport3D({
       : 'Vista 3D');
 
   return (
-    <View style={[styles.wrapper, { height }]} onLayout={handleLayout}>
-      {glError ? (
-        <View style={styles.fallback}>
-          <Text style={styles.fallbackText}>{glError}</Text>
-        </View>
-      ) : (
-        <View style={styles.glContainer} {...panResponder.panHandlers}>
-          <GLView
-            style={StyleSheet.absoluteFill}
-            msaaSamples={4}
-            onContextCreate={handleContextCreate}
-          />
-          {axisLabels.x.visible && (
-            <View
-              pointerEvents="none"
-              style={[styles.axisPill, { left: axisLabels.x.x - 10, top: axisLabels.x.y - 10 }]}
-            >
-              <Text style={[styles.axisText, styles.axisX]}>X</Text>
-            </View>
-          )}
-          {axisLabels.y.visible && (
-            <View
-              pointerEvents="none"
-              style={[styles.axisPill, { left: axisLabels.y.x - 10, top: axisLabels.y.y - 10 }]}
-            >
-              <Text style={[styles.axisText, styles.axisY]}>Y</Text>
-            </View>
-          )}
-          {axisLabels.z.visible && (
-            <View
-              pointerEvents="none"
-              style={[styles.axisPill, { left: axisLabels.z.x - 10, top: axisLabels.z.y - 10 }]}
-            >
-              <Text style={[styles.axisText, styles.axisZ]}>Z</Text>
-            </View>
-          )}
-        </View>
-      )}
+    <View style={[styles.wrapper, { height }]}>
+      <RNWebView
+        ref={webviewRef}
+        originWhitelist={['*']}
+        source={{ html: sceneHtml }}
+        style={styles.webview}
+        javaScriptEnabled
+        domStorageEnabled={false}
+        scrollEnabled={false}
+        bounces={false}
+        overScrollMode="never"
+        showsHorizontalScrollIndicator={false}
+        showsVerticalScrollIndicator={false}
+        onMessage={handleMessage}
+      />
 
       {/* Top-left compact volume pill */}
       <View style={styles.topLeftBadge} pointerEvents="none">
@@ -617,33 +361,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
   },
-  glContainer: {
+  webview: {
     flex: 1,
+    backgroundColor: COLORS.surfaceInset,
   },
-  fallback: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  fallbackText: {
-    color: COLORS.dangerText,
-    textAlign: 'center',
-  },
-  axisPill: {
-    position: 'absolute',
-    backgroundColor: 'rgba(8, 13, 26, 0.7)',
-    borderRadius: 6,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-  },
-  axisText: {
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  axisX: { color: '#F87171' },
-  axisY: { color: '#34D399' },
-  axisZ: { color: '#38BDF8' },
   topLeftBadge: {
     position: 'absolute',
     top: 10,
