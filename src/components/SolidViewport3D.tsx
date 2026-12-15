@@ -94,6 +94,7 @@ export function SolidViewport3D({
   const webviewRef = useRef<WebViewHandle | null>(null);
   const readyRef = useRef(false);
   const [activePreset, setActivePreset] = useState<CameraPreset>('iso');
+  const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
   const [renderError, setRenderError] = useState<string | null>(null);
 
   const sceneHtml = useMemo(() => buildWebViewSceneHtml(), []);
@@ -148,6 +149,7 @@ export function SolidViewport3D({
     return {
       bounds: b,
       wireframe: float32ToBase64(solidModel.wireframeEdges),
+      creases: solidModel.creaseEdges ? float32ToBase64(solidModel.creaseEdges) : null,
       solid: encodeMesh(solidModel.solidMesh),
       refs: solidModel.referenceMeshes.map(encodeMesh),
       projs,
@@ -220,11 +222,21 @@ export function SolidViewport3D({
     [dismissHint, pushScene, pushVisuals]
   );
 
-  const setPresetView = (preset: CameraPreset, az: number, el: number, d = 8.5) => {
+  const setPresetView = (preset: CameraPreset, az: number, el: number, d = 8.5, resetPan = false) => {
     setActivePreset(preset);
     if (!readyRef.current || !webviewRef.current) return;
+    const panCmd = resetPan ? 'window.__calcvol.resetPan();' : '';
     webviewRef.current.injectJavaScript(
-      `window.__calcvol && window.__calcvol.setCamera({azimuth:${az},elevation:${el},distance:${d}}); true;`
+      `window.__calcvol && (${panCmd} window.__calcvol.setCamera({azimuth:${az},elevation:${el},distance:${d}})); true;`
+    );
+  };
+
+  const toggleInteractionMode = () => {
+    const next = interactionMode === 'orbit' ? 'pan' : 'orbit';
+    setInteractionMode(next);
+    if (!readyRef.current || !webviewRef.current) return;
+    webviewRef.current.injectJavaScript(
+      `window.__calcvol && window.__calcvol.setInteractionMode('${next}'); true;`
     );
   };
 
@@ -276,12 +288,29 @@ export function SolidViewport3D({
         <Text style={styles.badgeTitle}>{badgeLabel}</Text>
       </View>
 
-      {/* Top-right 2 clean glass buttons (40x40) */}
+      {/* Top-right clean glass buttons (40x40): Mover, Centrar, Expandir */}
       <View style={styles.topRightRow}>
+        <TouchableOpacity
+          style={[
+            styles.glassIconBtn,
+            interactionMode === 'pan' && styles.glassIconBtnActive,
+          ]}
+          hitSlop={6}
+          onPress={toggleInteractionMode}
+          accessibilityLabel={
+            interactionMode === 'pan' ? 'Cambiar a rotar' : 'Mover libremente por el plano'
+          }
+        >
+          <Ionicons
+            name="hand-left-outline"
+            size={18}
+            color={interactionMode === 'pan' ? '#FFFFFF' : COLORS.text}
+          />
+        </TouchableOpacity>
         <TouchableOpacity
           style={styles.glassIconBtn}
           hitSlop={6}
-          onPress={() => setPresetView('iso', 0.72, 0.52, 8.5)}
+          onPress={() => setPresetView('iso', 0.72, 0.52, 8.5, true)}
           accessibilityLabel="Centrar cámara"
         >
           <Ionicons name="refresh-outline" size={19} color={COLORS.text} />
@@ -317,7 +346,7 @@ export function SolidViewport3D({
         pointerEvents="none"
         style={[styles.hintToast, { opacity: hintOpacity }]}
       >
-        <Text style={styles.hintText}>1 dedo: rotar · 2 dedos: zoom</Text>
+        <Text style={styles.hintText}>1 dedo: rotar · 2 dedos: mover y zoom</Text>
       </Animated.View>
 
       {/* Bottom thumb-friendly camera dock */}
@@ -414,6 +443,10 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  glassIconBtnActive: {
+    backgroundColor: COLORS.primaryBg,
+    borderColor: COLORS.primary,
   },
   hintToast: {
     position: 'absolute',

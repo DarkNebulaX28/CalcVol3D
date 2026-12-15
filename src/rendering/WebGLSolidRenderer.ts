@@ -157,6 +157,7 @@ export class WebGLSolidRenderer {
   };
 
   private solidBuf: MeshBuffers | null = null;
+  private creaseBuf: LineBuffers | null = null;
   private projBuffers: MeshBuffers[] = [];
   private projLineBuffers: LineBuffers[] = [];
   private refBuffers: MeshBuffers[] = [];
@@ -245,6 +246,22 @@ export class WebGLSolidRenderer {
   setSolidMesh(mesh: TriangleMesh): void {
     this.deleteMesh(this.solidBuf);
     this.solidBuf = this.uploadMesh(mesh);
+  }
+
+  setCreaseLines(lines: Float32Array | null): void {
+    this.deleteLines(this.creaseBuf);
+    if (lines && lines.length > 0) {
+      const count = lines.length / 3;
+      const colors = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = 0.06;
+        colors[i * 3 + 1] = 0.1;
+        colors[i * 3 + 2] = 0.18;
+      }
+      this.creaseBuf = this.uploadLines(lines, colors);
+    } else {
+      this.creaseBuf = null;
+    }
   }
 
   setProjectionMeshes(
@@ -355,7 +372,7 @@ export class WebGLSolidRenderer {
     height: number
   ): { mvp: Mat4; eye: Vec3 } {
     const aspect = height > 0 ? width / height : 1;
-    const proj = perspectiveMat4((42 * Math.PI) / 180, aspect, 0.1, 120);
+    const proj = perspectiveMat4((42 * Math.PI) / 180, aspect, 0.1, 200);
     const eye = orbitCameraPosition(
       state.cameraAzimuth,
       state.cameraElevation,
@@ -446,19 +463,33 @@ export class WebGLSolidRenderer {
       this.drawLinesBuffer(this.wireframeBuf, mvp, 1.0);
     }
 
-    // 2. Opaque main solid
+    // 2. Opaque main solid + crisp intersection creases
     if (this.solidBuf) {
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.0, 1.0);
       this.drawMeshBuffer(this.solidBuf, mvp, eye, 1.0, state.clipEnabled, state.clipPlane);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+    if (this.creaseBuf && !state.clipEnabled) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      this.drawLinesBuffer(this.creaseBuf, mvp, 0.8);
+      gl.disable(gl.BLEND);
     }
 
-    // 3. Translucent overlays (projections, reference surfaces, slice)
+    // 3. Translucent overlays (projections without double-blending, reference surfaces, slice)
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(false);
 
+    // Use LESS + depthMask(true) so overlapping projected solid triangles never double-blend
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(true);
     for (const pb of this.projBuffers) {
       this.drawMeshBuffer(pb, mvp, eye, 0.34, false, [0, 0, 0, 0]);
     }
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false);
+
     for (const plb of this.projLineBuffers) {
       this.drawLinesBuffer(plb, mvp, 0.9);
     }
@@ -485,6 +516,7 @@ export class WebGLSolidRenderer {
   dispose(): void {
     if (this.gl.isContextLost()) return;
     this.deleteMesh(this.solidBuf);
+    this.deleteLines(this.creaseBuf);
     this.projBuffers.forEach((b) => this.deleteMesh(b));
     this.projLineBuffers.forEach((b) => this.deleteLines(b));
     this.refBuffers.forEach((b) => this.deleteMesh(b));

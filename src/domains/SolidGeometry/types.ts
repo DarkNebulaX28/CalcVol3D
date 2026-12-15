@@ -52,6 +52,7 @@ export interface SliceData {
 export interface SolidModel {
   solidMesh: TriangleMesh;
   wireframeEdges: Float32Array;
+  creaseEdges?: Float32Array;
   referenceMeshes: TriangleMesh[];
   projections: Record<ProjectionPlane, Projection2DData>;
   bounds: BoundingBox3D;

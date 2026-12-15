@@ -32,6 +32,8 @@ describe('Rendering codec & WebView scene', () => {
     expect(html).toContain('<!DOCTYPE html>');
     expect(html).toContain('antialias: true');
     expect(html).toContain('window.__calcvol');
+    expect(html).toContain('setInteractionMode');
+    expect(html).toContain('creases');
     expect(html).not.toContain('http://');
     expect(html).not.toContain('https://');
 

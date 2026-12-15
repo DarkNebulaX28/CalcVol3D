@@ -61,7 +61,8 @@ function runMarchingSquares2D(
   uMin: number,
   uMax: number,
   vMin: number,
-  vMax: number
+  vMax: number,
+  exactEval2D?: (u: number, v: number) => number
 ): MarchingSquaresResult {
   const cellCols = cols - 1;
   const cellRows = rows - 1;
@@ -89,7 +90,24 @@ function runMarchingSquares2D(
     if (Math.abs(v1) < 1e-8) return p1;
     if (Math.abs(v2) < 1e-8) return p2;
     if (Math.abs(v1 - v2) < 1e-8) return p1;
-    const t = Math.max(0, Math.min(1, -v1 / (v2 - v1)));
+
+    let t = Math.max(0, Math.min(1, -v1 / (v2 - v1)));
+    if (exactEval2D) {
+      let lo = 0;
+      let hi = 1;
+      let mid = t;
+      for (let it = 0; it < 4; it++) {
+        const u = p1[0] + mid * (p2[0] - p1[0]);
+        const v = p1[1] + mid * (p2[1] - p1[1]);
+        const vm = exactEval2D(u, v);
+        if (Math.abs(vm) < 1e-6) break;
+        if ((v1 <= 0 && vm <= 0) || (v1 > 0 && vm > 0)) lo = mid;
+        else hi = mid;
+        mid = 0.5 * (lo + hi);
+      }
+      t = mid;
+    }
+
     return [p1[0] + t * (p2[0] - p1[0]), p1[1] + t * (p2[1] - p1[1])];
   };
 
@@ -155,7 +173,6 @@ function runMarchingSquares2D(
           contours.push(crossings[0][0], crossings[0][1], crossings[3][0], crossings[3][1]);
           contours.push(crossings[1][0], crossings[1][1], crossings[2][0], crossings[2][1]);
         } else {
-          // Two disconnected corner triangles
           if (in0) {
             pushTri(p0, crossings[0], crossings[3]);
             pushTri(p2, crossings[2], crossings[1]);
@@ -206,6 +223,175 @@ function liftTrianglesTo3D(
   return { positions, normals, colors, vertexCount };
 }
 
+export function computeSmoothProjections2D(
+  constraints: ParsedConstraint[],
+  firstOctant: boolean,
+  bounds: BoundingBox3D,
+  resolution = 44
+): Record<ProjectionPlane, Projection2DData> {
+  const cols = resolution + 1;
+  const rows = resolution + 1;
+  const scratch = createMutableCoordinateContext();
+
+  const buildRayMin = (
+    uMin: number,
+    uMax: number,
+    vMin: number,
+    vMax: number,
+    wMin: number,
+    wMax: number,
+    mapPoint: (u: number, v: number, w: number) => [number, number, number]
+  ) => {
+    const samples = 20;
+    const epsW = (wMax - wMin) * 0.015;
+    const wStart = wMin + epsW;
+    const wEnd = wMax - epsW;
+    const dw = (wEnd - wStart) / Math.max(1, samples - 1);
+
+    const evalRayMin = (u: number, v: number): number => {
+      if (u < uMin || u > uMax || v < vMin || v > vMax) return 1;
+      let bestW = wStart;
+      let bestVal = Infinity;
+      for (let s = 0; s < samples; s++) {
+        const w = wStart + s * dw;
+        const [x, y, z] = mapPoint(u, v, w);
+        const val = evaluateSolidAtPoint(constraints, firstOctant, x, y, z, scratch);
+        if (val < bestVal) {
+          bestVal = val;
+          bestW = w;
+        }
+      }
+      // 3-step ternary/local refinement around bestW
+      let lo = Math.max(wMin + 1e-4, bestW - dw);
+      let hi = Math.min(wMax - 1e-4, bestW + dw);
+      for (let it = 0; it < 3; it++) {
+        const m1 = lo + (hi - lo) / 3;
+        const m2 = hi - (hi - lo) / 3;
+        const [x1, y1, z1] = mapPoint(u, v, m1);
+        const [x2, y2, z2] = mapPoint(u, v, m2);
+        const v1 = evaluateSolidAtPoint(constraints, firstOctant, x1, y1, z1, scratch);
+        const v2 = evaluateSolidAtPoint(constraints, firstOctant, x2, y2, z2, scratch);
+        if (v1 < bestVal) bestVal = v1;
+        if (v2 < bestVal) bestVal = v2;
+        if (v1 < v2) hi = m2;
+        else lo = m1;
+      }
+      return bestVal;
+    };
+
+    const field2D = new Float32Array(cols * rows);
+    const du = (uMax - uMin) / resolution;
+    const dv = (vMax - vMin) / resolution;
+    for (let r = 0; r < rows; r++) {
+      const v = vMin + r * dv;
+      for (let c = 0; c < cols; c++) {
+        const u = uMin + c * du;
+        field2D[r * cols + c] = evalRayMin(u, v);
+      }
+    }
+
+    return runMarchingSquares2D(field2D, cols, rows, uMin, uMax, vMin, vMax, evalRayMin);
+  };
+
+  const xyMS = buildRayMin(
+    bounds.minX,
+    bounds.maxX,
+    bounds.minY,
+    bounds.maxY,
+    bounds.minZ,
+    bounds.maxZ,
+    (u, v, w) => [u, v, w]
+  );
+  const xzMS = buildRayMin(
+    bounds.minX,
+    bounds.maxX,
+    bounds.minZ,
+    bounds.maxZ,
+    bounds.minY,
+    bounds.maxY,
+    (u, v, w) => [u, w, v]
+  );
+  const yzMS = buildRayMin(
+    bounds.minY,
+    bounds.maxY,
+    bounds.minZ,
+    bounds.maxZ,
+    bounds.minX,
+    bounds.maxX,
+    (u, v, w) => [w, u, v]
+  );
+
+  const zFloor = bounds.minZ + 0.012;
+  const yWall = bounds.minY + 0.012;
+  const xWall = bounds.minX + 0.012;
+
+  return {
+    XY: {
+      plane: 'XY',
+      mesh3D: liftTrianglesTo3D(
+        xyMS.triangles2D,
+        (u, v) => [u, v, zFloor],
+        [0, 0, 1],
+        [0.22, 0.74, 0.97]
+      ),
+      grid: xyMS.grid,
+      cols: resolution,
+      rows: resolution,
+      uMin: bounds.minX,
+      uMax: bounds.maxX,
+      vMin: bounds.minY,
+      vMax: bounds.maxY,
+      uLabel: 'x',
+      vLabel: 'y',
+      areaEstimate: xyMS.areaEstimate,
+      triangles2D: xyMS.triangles2D,
+      contourSegments2D: xyMS.contourSegments2D,
+    },
+    XZ: {
+      plane: 'XZ',
+      mesh3D: liftTrianglesTo3D(
+        xzMS.triangles2D,
+        (u, v) => [u, yWall, v],
+        [0, 1, 0],
+        [0.2, 0.83, 0.6]
+      ),
+      grid: xzMS.grid,
+      cols: resolution,
+      rows: resolution,
+      uMin: bounds.minX,
+      uMax: bounds.maxX,
+      vMin: bounds.minZ,
+      vMax: bounds.maxZ,
+      uLabel: 'x',
+      vLabel: 'z',
+      areaEstimate: xzMS.areaEstimate,
+      triangles2D: xzMS.triangles2D,
+      contourSegments2D: xzMS.contourSegments2D,
+    },
+    YZ: {
+      plane: 'YZ',
+      mesh3D: liftTrianglesTo3D(
+        yzMS.triangles2D,
+        (u, v) => [xWall, u, v],
+        [1, 0, 0],
+        [0.98, 0.75, 0.14]
+      ),
+      grid: yzMS.grid,
+      cols: resolution,
+      rows: resolution,
+      uMin: bounds.minY,
+      uMax: bounds.maxY,
+      vMin: bounds.minZ,
+      vMax: bounds.maxZ,
+      uLabel: 'y',
+      vLabel: 'z',
+      areaEstimate: yzMS.areaEstimate,
+      triangles2D: yzMS.triangles2D,
+      contourSegments2D: yzMS.contourSegments2D,
+    },
+  };
+}
+
 export function computeProjectionsFromField(
   field: Float32Array,
   nx: number,
@@ -215,7 +401,6 @@ export function computeProjectionsFromField(
 ): Record<ProjectionPlane, Projection2DData> {
   const idx = (i: number, j: number, k: number) => (k * ny + j) * nx + i;
 
-  // XY projection: min over z
   const xyField = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
@@ -238,7 +423,6 @@ export function computeProjectionsFromField(
   );
   const zFloor = bounds.minZ + 0.012;
 
-  // XZ projection: min over y
   const xzField = new Float32Array(nx * nz);
   for (let k = 0; k < nz; k++) {
     for (let i = 0; i < nx; i++) {
@@ -261,7 +445,6 @@ export function computeProjectionsFromField(
   );
   const yWall = bounds.minY + 0.012;
 
-  // YZ projection: min over x
   const yzField = new Float32Array(ny * nz);
   for (let k = 0; k < nz; k++) {
     for (let j = 0; j < ny; j++) {
@@ -381,20 +564,23 @@ export function computeSlice(
     axis === 'Z' ? [0, 0, 1] : axis === 'Y' ? [0, 1, 0] : [1, 0, 0];
 
   const scratch = createMutableCoordinateContext();
-  const sliceField = new Float32Array(cols * rows);
+  const eval2D = (u: number, v: number): number => {
+    const [x, y, z] = to3D(u, v);
+    const raw = evaluateSolidAtPoint(constraints, firstOctant, x, y, z, scratch);
+    const boxClip = Math.max(u - uMax, uMin - u, v - vMax, vMin - v);
+    return Math.max(raw, boxClip);
+  };
 
+  const sliceField = new Float32Array(cols * rows);
   for (let r = 0; r < rows; r++) {
     const v = vMin + r * dv;
     for (let c = 0; c < cols; c++) {
       const u = uMin + c * du;
-      const [x, y, z] = to3D(u, v);
-      const raw = evaluateSolidAtPoint(constraints, firstOctant, x, y, z, scratch);
-      const boxClip = Math.max(u - uMax, uMin - u, v - vMax, vMin - v);
-      sliceField[r * cols + c] = Math.max(raw, boxClip);
+      sliceField[r * cols + c] = eval2D(u, v);
     }
   }
 
-  const ms = runMarchingSquares2D(sliceField, cols, rows, uMin, uMax, vMin, vMax);
+  const ms = runMarchingSquares2D(sliceField, cols, rows, uMin, uMax, vMin, vMax, eval2D);
   const mesh3D = liftTrianglesTo3D(ms.triangles2D, to3D, normal, [0.98, 0.45, 0.09]);
 
   const contourCount = ms.contourSegments2D.length / 2;

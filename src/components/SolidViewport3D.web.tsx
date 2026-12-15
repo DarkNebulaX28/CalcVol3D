@@ -86,6 +86,7 @@ export function SolidViewport3D({
   const rafRef = useRef<number | null>(null);
   const [glError, setGlError] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<CameraPreset>('iso');
+  const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
   const sizeRef = useRef({ width: 320, height });
 
   const hintOpacity = useRef(new Animated.Value(1)).current;
@@ -106,9 +107,10 @@ export function SolidViewport3D({
     azimuth: 0.72,
     elevation: 0.52,
     distance: 8.5,
+    panOffset: [0, 0, 0] as Vec3,
   });
 
-  const target: Vec3 = useMemo(() => {
+  const baseTarget: Vec3 = useMemo(() => {
     const b = solidModel.bounds;
     return [
       (b.minX + b.maxX) * 0.5,
@@ -129,14 +131,14 @@ export function SolidViewport3D({
   const lastLabelsRef = useRef(axisLabels);
 
   const renderPropsRef = useRef({
-    target,
+    baseTarget,
     showWireframe,
     clipAtSlice,
     sliceData,
     bounds: solidModel.bounds,
   });
   renderPropsRef.current = {
-    target,
+    baseTarget,
     showWireframe,
     clipAtSlice,
     sliceData,
@@ -170,15 +172,17 @@ export function SolidViewport3D({
       canvas.height = ph;
     }
 
-    const { target: tgt, showWireframe: wf, bounds: b } = renderPropsRef.current;
+    const { baseTarget: bt, showWireframe: wf, bounds: b } = renderPropsRef.current;
     const { enabled, plane } = getClipPlane();
+    const pan = cameraRef.current.panOffset;
+    const effectiveTarget: Vec3 = [bt[0] + pan[0], bt[1] + pan[1], bt[2] + pan[2]];
 
     const mvp = renderer.render(
       {
         cameraAzimuth: cameraRef.current.azimuth,
         cameraElevation: cameraRef.current.elevation,
         cameraDistance: cameraRef.current.distance,
-        target: tgt,
+        target: effectiveTarget,
         showWireframe: wf,
         clipEnabled: enabled,
         clipPlane: plane,
@@ -251,6 +255,7 @@ export function SolidViewport3D({
     const renderer = rendererRef.current;
     if (!renderer) return;
     renderer.setSolidMesh(solidModel.solidMesh);
+    renderer.setCreaseLines(solidModel.creaseEdges ?? null);
     renderer.setBoundsAndGuides(solidModel.bounds, solidModel.wireframeEdges);
     renderer.setReferenceMeshes(solidModel.referenceMeshes);
     scheduleRender();
@@ -302,18 +307,31 @@ export function SolidViewport3D({
     scheduleRender();
   }, [showWireframe, clipAtSlice, height, scheduleRender]);
 
-  const dragRef = useRef({ active: false, sx: 0, sy: 0, az: 0, el: 0 });
+  const dragRef = useRef({
+    active: false,
+    isPan: false,
+    sx: 0,
+    sy: 0,
+    az: 0,
+    el: 0,
+    sPan: [0, 0, 0] as Vec3,
+  });
 
-  const setPresetView = (preset: CameraPreset, az: number, el: number, d = 8.5) => {
+  const setPresetView = (preset: CameraPreset, az: number, el: number, d = 8.5, resetPan = false) => {
     setActivePreset(preset);
-    cameraRef.current = { azimuth: az, elevation: el, distance: d };
+    cameraRef.current = {
+      azimuth: az,
+      elevation: el,
+      distance: d,
+      panOffset: resetPan ? [0, 0, 0] : cameraRef.current.panOffset,
+    };
     scheduleRender();
   };
 
   const adjustZoom = (delta: number) => {
     cameraRef.current.distance = Math.max(
-      3.0,
-      Math.min(24, cameraRef.current.distance + delta)
+      1.8,
+      Math.min(35, cameraRef.current.distance + delta)
     );
     scheduleRender();
   };
@@ -343,26 +361,49 @@ export function SolidViewport3D({
           <canvas
             ref={canvasRef}
             style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
+            onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
               dismissHint();
               onInteractChange?.(true);
+              const isPan = interactionMode === 'pan' || e.shiftKey || e.button === 2;
               dragRef.current = {
                 active: true,
+                isPan,
                 sx: e.clientX,
                 sy: e.clientY,
                 az: cameraRef.current.azimuth,
                 el: cameraRef.current.elevation,
+                sPan: [...cameraRef.current.panOffset] as Vec3,
               };
             }}
             onPointerMove={(e) => {
               if (!dragRef.current.active) return;
-              cameraRef.current.azimuth =
-                dragRef.current.az - (e.clientX - dragRef.current.sx) * 0.011;
-              cameraRef.current.elevation = Math.max(
-                -1.45,
-                Math.min(1.45, dragRef.current.el + (e.clientY - dragRef.current.sy) * 0.01)
-              );
-              setActivePreset('custom');
+              const dx = e.clientX - dragRef.current.sx;
+              const dy = e.clientY - dragRef.current.sy;
+              if (dragRef.current.isPan) {
+                const scale = cameraRef.current.distance * 0.0022;
+                const az = cameraRef.current.azimuth;
+                const el = cameraRef.current.elevation;
+                const rx = -Math.sin(az);
+                const ry = Math.cos(az);
+                const se = Math.sin(el);
+                const ce = Math.cos(el);
+                const ux = -se * Math.cos(az);
+                const uy = -se * Math.sin(az);
+                const uz = ce;
+                cameraRef.current.panOffset = [
+                  dragRef.current.sPan[0] - dx * scale * rx + dy * scale * ux,
+                  dragRef.current.sPan[1] - dx * scale * ry + dy * scale * uy,
+                  dragRef.current.sPan[2] + dy * scale * uz,
+                ];
+              } else {
+                cameraRef.current.azimuth = dragRef.current.az - dx * 0.011;
+                cameraRef.current.elevation = Math.max(
+                  -1.45,
+                  Math.min(1.45, dragRef.current.el + dy * 0.01)
+                );
+                setActivePreset('custom');
+              }
               scheduleRender();
             }}
             onPointerUp={() => {
@@ -410,9 +451,26 @@ export function SolidViewport3D({
 
       <View style={styles.topRightRow}>
         <TouchableOpacity
+          style={[
+            styles.glassIconBtn,
+            interactionMode === 'pan' && styles.glassIconBtnActive,
+          ]}
+          hitSlop={6}
+          onPress={() => setInteractionMode((m) => (m === 'orbit' ? 'pan' : 'orbit'))}
+          accessibilityLabel={
+            interactionMode === 'pan' ? 'Cambiar a rotar' : 'Mover libremente por el plano'
+          }
+        >
+          <Ionicons
+            name="hand-left-outline"
+            size={18}
+            color={interactionMode === 'pan' ? '#FFFFFF' : COLORS.text}
+          />
+        </TouchableOpacity>
+        <TouchableOpacity
           style={styles.glassIconBtn}
           hitSlop={6}
-          onPress={() => setPresetView('iso', 0.72, 0.52, 8.5)}
+          onPress={() => setPresetView('iso', 0.72, 0.52, 8.5, true)}
           accessibilityLabel="Centrar cámara"
         >
           <Ionicons name="refresh-outline" size={19} color={COLORS.text} />
@@ -446,7 +504,7 @@ export function SolidViewport3D({
         pointerEvents="none"
         style={[styles.hintToast, { opacity: hintOpacity }]}
       >
-        <Text style={styles.hintText}>Arrastra para rotar · Rueda para zoom</Text>
+        <Text style={styles.hintText}>Arrastra: rotar · Shift/der: mover · Rueda: zoom</Text>
       </Animated.View>
 
       <View style={styles.bottomDock}>
@@ -565,6 +623,10 @@ const styles = StyleSheet.create({
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  glassIconBtnActive: {
+    backgroundColor: COLORS.primaryBg,
+    borderColor: COLORS.primary,
   },
   hintToast: {
     position: 'absolute',

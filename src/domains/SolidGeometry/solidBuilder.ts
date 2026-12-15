@@ -9,7 +9,21 @@ import {
   sphericalToCartesian,
 } from '../MathParser';
 import { extractIsosurface } from './marchingCubes';
-import { computeProjectionsFromField, evaluateSolidAtPoint } from './projectionsAndSlices';
+import {
+  computeProjectionsFromField,
+  computeSmoothProjections2D,
+  evaluateSolidAtPoint,
+} from './projectionsAndSlices';
+import {
+  buildPlaneGridMesh,
+  ClipperConstraint,
+  clipMeshAgainstConstraints,
+  detectLinearPlane,
+  GradFn3D,
+  PlaneInfo,
+  projectSolidMeshToPlane,
+  ScalarFn3D,
+} from './surfaceClipper';
 import {
   BoundingBox3D,
   EMPTY_MESH,
@@ -38,11 +52,46 @@ function createBoundingWireframe(b: BoundingBox3D): Float32Array {
   ]);
 }
 
+function mergeTriangleMeshes(meshes: TriangleMesh[]): TriangleMesh {
+  let totalVerts = 0;
+  for (const m of meshes) totalVerts += m.vertexCount;
+  if (totalVerts === 0) return EMPTY_MESH;
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const colors = new Float32Array(totalVerts * 3);
+  let offset = 0;
+
+  for (const m of meshes) {
+    if (m.vertexCount === 0) continue;
+    positions.set(m.positions, offset);
+    normals.set(m.normals, offset);
+    colors.set(m.colors, offset);
+    offset += m.vertexCount * 3;
+  }
+
+  return { positions, normals, colors, vertexCount: totalVerts };
+}
+
+function planesCoplanar(a: PlaneInfo, b: PlaneInfo): boolean {
+  const dot = a.nx * b.nx + a.ny * b.ny + a.nz * b.nz;
+  return dot > 0.999 && Math.abs(a.d - b.d) < 1e-3;
+}
+
 export interface BuildSolidOptions {
   bounds: BoundingBox3D;
   resolution?: number;
   firstOctant?: boolean;
   includeReferenceSurfaces?: boolean;
+}
+
+interface SurfaceEntry {
+  id: string;
+  color: [number, number, number];
+  evalSigned: ScalarFn3D;
+  gradFn: GradFn3D;
+  plane: PlaneInfo | null;
+  isBoxCap: boolean;
 }
 
 export function buildSolidFromConstraints(
@@ -52,192 +101,174 @@ export function buildSolidFromConstraints(
   const { bounds, resolution = 32, firstOctant = false, includeReferenceSurfaces = false } = options;
   const activeConstraints = constraints.filter((c) => c.enabled && !c.isReferenceOnly);
 
-  // Pad 1 cell outside bounds so solids clipped by the bounding box are hermetically closed
-  const nx = resolution + 2;
-  const ny = resolution + 2;
-  const nz = resolution + 2;
-
-  const stepX = (bounds.maxX - bounds.minX) / (resolution - 1);
-  const stepY = (bounds.maxY - bounds.minY) / (resolution - 1);
-  const stepZ = (bounds.maxZ - bounds.minZ) / (resolution - 1);
-
-  const paddedBounds: BoundingBox3D = {
-    minX: bounds.minX - stepX,
-    maxX: bounds.maxX + stepX,
-    minY: bounds.minY - stepY,
-    maxY: bounds.maxY + stepY,
-    minZ: bounds.minZ - stepZ,
-    maxZ: bounds.maxZ + stepZ,
-  };
-
-  const field = new Float32Array(nx * ny * nz);
-  const innerField = new Float32Array(resolution * resolution * resolution);
-  let insideCount = 0;
-
   const scratch = createMutableCoordinateContext();
-  const useNormalized = activeConstraints.length > 1;
-  const gradEps = 0.02;
+  const surfaces: SurfaceEntry[] = [];
+  const realSeamIds = new Set<string>();
 
-  const evalNormalizedConstraint = (
-    c: ParsedConstraint,
-    x: number,
-    y: number,
-    z: number
-  ): number => {
-    fillCoordinateContext(x, y, z, scratch);
-    const val = c.evaluateSignedWithCtx(scratch);
-    if (!useNormalized || !Number.isFinite(val)) return val;
-    const gx =
-      (c.evaluateSigned(x + gradEps, y, z) - c.evaluateSigned(x - gradEps, y, z)) /
-      (2 * gradEps);
-    const gy =
-      (c.evaluateSigned(x, y + gradEps, z) - c.evaluateSigned(x, y - gradEps, z)) /
-      (2 * gradEps);
-    const gz =
-      (c.evaluateSigned(x, y, z + gradEps) - c.evaluateSigned(x, y, z - gradEps)) /
-      (2 * gradEps);
-    const mag = Math.max(0.25, Math.hypot(gx, gy, gz));
-    return val / mag;
-  };
+  for (let i = 0; i < activeConstraints.length; i++) {
+    const c = activeConstraints[i];
+    const id = c.id || `c-${i}`;
+    realSeamIds.add(id);
+    const plane = detectLinearPlane(c);
+    const evalSigned: ScalarFn3D = (x, y, z) => c.evaluateSigned(x, y, z);
+    const gradFn: GradFn3D = plane
+      ? () => [plane.nx, plane.ny, plane.nz]
+      : (x, y, z) => {
+          const h = 0.01;
+          return [
+            (c.evaluateSigned(x + h, y, z) - c.evaluateSigned(x - h, y, z)) / (2 * h),
+            (c.evaluateSigned(x, y + h, z) - c.evaluateSigned(x, y - h, z)) / (2 * h),
+            (c.evaluateSigned(x, y, z + h) - c.evaluateSigned(x, y, z - h)) / (2 * h),
+          ];
+        };
+    surfaces.push({
+      id,
+      color: hexToRgbNormalized(c.color),
+      evalSigned,
+      gradFn,
+      plane,
+      isBoxCap: false,
+    });
+  }
 
-  const evalExactField = (x: number, y: number, z: number): number => {
-    const boxClip = Math.max(
-      x - bounds.maxX,
-      bounds.minX - x,
-      y - bounds.maxY,
-      bounds.minY - y,
-      z - bounds.maxZ,
-      bounds.minZ - z
-    );
-    const rawVal = evaluateSolidAtPoint(activeConstraints, firstOctant, x, y, z, scratch);
-    return Math.max(rawVal, boxClip);
-  };
+  if (firstOctant) {
+    const octPlanes: Array<{ id: string; plane: PlaneInfo }> = [
+      { id: 'oct-x', plane: { nx: -1, ny: 0, nz: 0, d: 0, point: [0, 0, 0] } },
+      { id: 'oct-y', plane: { nx: 0, ny: -1, nz: 0, d: 0, point: [0, 0, 0] } },
+      { id: 'oct-z', plane: { nx: 0, ny: 0, nz: -1, d: 0, point: [0, 0, 0] } },
+    ];
+    for (const op of octPlanes) {
+      if (surfaces.some((s) => s.plane && planesCoplanar(s.plane, op.plane))) continue;
+      realSeamIds.add(op.id);
+      const { nx, ny, nz, d } = op.plane;
+      surfaces.push({
+        id: op.id,
+        color: [0.58, 0.64, 0.72],
+        evalSigned: (x, y, z) => nx * x + ny * y + nz * z + d,
+        gradFn: () => [nx, ny, nz],
+        plane: op.plane,
+        isBoxCap: false,
+      });
+    }
+  }
 
-  if (activeConstraints.length === 0) {
-    field.fill(1);
-    innerField.fill(1);
-  } else {
-    for (let k = 0; k < nz; k++) {
-      const z = paddedBounds.minZ + k * stepZ;
-      for (let j = 0; j < ny; j++) {
-        const y = paddedBounds.minY + j * stepY;
-        for (let i = 0; i < nx; i++) {
-          const x = paddedBounds.minX + i * stepX;
-          const boxClip = Math.max(
-            x - bounds.maxX,
-            bounds.minX - x,
-            y - bounds.maxY,
-            bounds.minY - y,
-            z - bounds.maxZ,
-            bounds.minZ - z
-          );
-          const rawVal = evaluateSolidAtPoint(activeConstraints, firstOctant, x, y, z, scratch);
-          const val = Math.max(rawVal, boxClip);
-          field[(k * ny + j) * nx + i] = val;
+  // Add bounding box caps so solids reaching the domain boundary stay closed
+  if (activeConstraints.length > 0) {
+    const boxPlanes: Array<{ id: string; plane: PlaneInfo }> = [
+      { id: 'box-minX', plane: { nx: -1, ny: 0, nz: 0, d: bounds.minX, point: [bounds.minX, 0, 0] } },
+      { id: 'box-maxX', plane: { nx: 1, ny: 0, nz: 0, d: -bounds.maxX, point: [bounds.maxX, 0, 0] } },
+      { id: 'box-minY', plane: { nx: 0, ny: -1, nz: 0, d: bounds.minY, point: [0, bounds.minY, 0] } },
+      { id: 'box-maxY', plane: { nx: 0, ny: 1, nz: 0, d: -bounds.maxY, point: [0, bounds.maxY, 0] } },
+      { id: 'box-minZ', plane: { nx: 0, ny: 0, nz: -1, d: bounds.minZ, point: [0, 0, bounds.minZ] } },
+      { id: 'box-maxZ', plane: { nx: 0, ny: 0, nz: 1, d: -bounds.maxZ, point: [0, 0, bounds.maxZ] } },
+    ];
+    for (const bp of boxPlanes) {
+      if (surfaces.some((s) => s.plane && planesCoplanar(s.plane, bp.plane))) continue;
+      const { nx, ny, nz, d } = bp.plane;
+      surfaces.push({
+        id: bp.id,
+        color: [0.42, 0.5, 0.62],
+        evalSigned: (x, y, z) => nx * x + ny * y + nz * z + d,
+        gradFn: () => [nx, ny, nz],
+        plane: bp.plane,
+        isBoxCap: true,
+      });
+    }
+  }
 
-          if (i >= 1 && i <= resolution && j >= 1 && j <= resolution && k >= 1 && k <= resolution) {
-            const ii = i - 1;
-            const jj = j - 1;
-            const kk = k - 1;
-            innerField[(kk * resolution + jj) * resolution + ii] = val;
-            if (val <= 0) {
-              insideCount++;
+  const clippedParts: TriangleMesh[] = [];
+  const seamLines: number[] = [];
+
+  if (activeConstraints.length > 0) {
+    const curveRes = Math.min(resolution, 34);
+    const padX = (bounds.maxX - bounds.minX) * 0.03;
+    const padY = (bounds.maxY - bounds.minY) * 0.03;
+    const padZ = (bounds.maxZ - bounds.minZ) * 0.03;
+    const offset = 1.3e-4;
+    const curveBounds: BoundingBox3D = {
+      minX: bounds.minX - padX + offset,
+      maxX: bounds.maxX + padX + offset,
+      minY: bounds.minY - padY + offset,
+      maxY: bounds.maxY + padY + offset,
+      minZ: bounds.minZ - padZ + offset,
+      maxZ: bounds.maxZ + padZ + offset,
+    };
+    const stepX = (curveBounds.maxX - curveBounds.minX) / (curveRes - 1);
+    const stepY = (curveBounds.maxY - curveBounds.minY) / (curveRes - 1);
+    const stepZ = (curveBounds.maxZ - curveBounds.minZ) / (curveRes - 1);
+
+    for (let sIdx = 0; sIdx < surfaces.length; sIdx++) {
+      const surf = surfaces[sIdx];
+      let baseMesh: TriangleMesh;
+
+      if (surf.plane) {
+        baseMesh = buildPlaneGridMesh(surf.plane, bounds, surf.color, surf.isBoxCap ? 14 : 26);
+      } else {
+        const field = new Float32Array(curveRes * curveRes * curveRes);
+        for (let k = 0; k < curveRes; k++) {
+          const z = curveBounds.minZ + k * stepZ;
+          for (let j = 0; j < curveRes; j++) {
+            const y = curveBounds.minY + j * stepY;
+            for (let i = 0; i < curveRes; i++) {
+              const x = curveBounds.minX + i * stepX;
+              field[(k * curveRes + j) * curveRes + i] = surf.evalSigned(x, y, z);
             }
           }
         }
+        baseMesh = extractIsosurface(
+          field,
+          curveRes,
+          curveRes,
+          curveRes,
+          curveBounds,
+          () => surf.color,
+          {
+            exactField: surf.evalSigned,
+            normalResolver: (x, y, z, faceNormal) => {
+              const g = surf.gradFn(x, y, z);
+              const len = Math.hypot(g[0], g[1], g[2]);
+              if (len < 1e-6 || !Number.isFinite(len)) return faceNormal;
+              let nx = g[0] / len;
+              let ny = g[1] / len;
+              let nz = g[2] / len;
+              if (nx * faceNormal[0] + ny * faceNormal[1] + nz * faceNormal[2] < 0) {
+                nx = -nx;
+                ny = -ny;
+                nz = -nz;
+              }
+              return [nx, ny, nz];
+            },
+          }
+        );
+      }
+
+      if (baseMesh.vertexCount === 0) continue;
+
+      const others: ClipperConstraint[] = [];
+      for (let j = 0; j < surfaces.length; j++) {
+        if (j !== sIdx) {
+          others.push({ id: surfaces[j].id, evalSigned: surfaces[j].evalSigned });
+        }
+      }
+
+      const clipped = clipMeshAgainstConstraints(
+        baseMesh,
+        surf.plane ? null : surf.evalSigned,
+        surf.gradFn,
+        others,
+        surf.color,
+        seamLines,
+        realSeamIds
+      );
+      if (clipped.vertexCount > 0) {
+        clippedParts.push(clipped);
       }
     }
   }
 
-  const findDominantConstraint = (
-    x: number,
-    y: number,
-    z: number
-  ): { constraint: ParsedConstraint | null; minDist: number } => {
-    let bestDist = Infinity;
-    let bestConstraint: ParsedConstraint | null = null;
-    for (let i = 0; i < activeConstraints.length; i++) {
-      const c = activeConstraints[i];
-      const d = Math.abs(evalNormalizedConstraint(c, x, y, z));
-      if (d < bestDist) {
-        bestDist = d;
-        bestConstraint = c;
-      }
-    }
-    return { constraint: bestConstraint, minDist: bestDist };
-  };
+  const solidMesh = mergeTriangleMeshes(clippedParts);
 
-  const colorResolver = (x: number, y: number, z: number): [number, number, number] => {
-    const { constraint, minDist } = findDominantConstraint(x, y, z);
-    if (firstOctant) {
-      const octDist = Math.min(Math.abs(x), Math.abs(y), Math.abs(z));
-      if (octDist < minDist && octDist < 0.08) {
-        return [0.58, 0.64, 0.72];
-      }
-    }
-    return constraint ? hexToRgbNormalized(constraint.color) : [0.22, 0.74, 0.97];
-  };
-
-  // Smooth per-vertex normal from the dominant constraint's exact gradient (keeps sharp edges between distinct faces!)
-  const normalResolver = (
-    x: number,
-    y: number,
-    z: number,
-    faceNormal: [number, number, number]
-  ): [number, number, number] => {
-    const boxDist = Math.min(
-      Math.abs(x - bounds.maxX),
-      Math.abs(x - bounds.minX),
-      Math.abs(y - bounds.maxY),
-      Math.abs(y - bounds.minY),
-      Math.abs(z - bounds.maxZ),
-      Math.abs(z - bounds.minZ)
-    );
-    if (boxDist < 0.025) {
-      return faceNormal;
-    }
-
-    const { constraint, minDist } = findDominantConstraint(x, y, z);
-    if (firstOctant) {
-      const octDist = Math.min(Math.abs(x), Math.abs(y), Math.abs(z));
-      if (octDist < minDist && octDist < 0.03) {
-        return faceNormal;
-      }
-    }
-    if (!constraint) return faceNormal;
-
-    const h = 0.01;
-    const gx =
-      (constraint.evaluateSigned(x + h, y, z) - constraint.evaluateSigned(x - h, y, z)) /
-      (2 * h);
-    const gy =
-      (constraint.evaluateSigned(x, y + h, z) - constraint.evaluateSigned(x, y - h, z)) /
-      (2 * h);
-    const gz =
-      (constraint.evaluateSigned(x, y, z + h) - constraint.evaluateSigned(x, y, z - h)) /
-      (2 * h);
-    const len = Math.hypot(gx, gy, gz);
-    if (len < 1e-6 || !Number.isFinite(len)) return faceNormal;
-
-    let nxN = gx / len;
-    let nyN = gy / len;
-    let nzN = gz / len;
-    if (nxN * faceNormal[0] + nyN * faceNormal[1] + nzN * faceNormal[2] < 0) {
-      nxN = -nxN;
-      nyN = -nyN;
-      nzN = -nzN;
-    }
-    return [nxN, nyN, nzN];
-  };
-
-  const solidMesh =
-    activeConstraints.length > 0
-      ? extractIsosurface(field, nx, ny, nz, paddedBounds, colorResolver, {
-          exactField: evalExactField,
-          normalResolver,
-        })
-      : EMPTY_MESH;
-
+  // Reference / pure "=" surfaces
   const referenceMeshes: TriangleMesh[] = [];
   const refTargets = constraints.filter(
     (c) => c.enabled && (includeReferenceSurfaces || c.isReferenceOnly)
@@ -250,6 +281,14 @@ export function buildSolidFromConstraints(
     const rzStep = (bounds.maxZ - bounds.minZ) / (refRes - 1);
 
     for (const c of refTargets) {
+      const plane = detectLinearPlane(c);
+      const rgb = hexToRgbNormalized(c.color);
+      if (plane) {
+        const pm = buildPlaneGridMesh(plane, bounds, rgb, 22);
+        if (pm.vertexCount > 0) referenceMeshes.push(pm);
+        continue;
+      }
+
       for (let k = 0; k < refRes; k++) {
         const z = bounds.minZ + k * rzStep;
         for (let j = 0; j < refRes; j++) {
@@ -262,7 +301,6 @@ export function buildSolidFromConstraints(
           }
         }
       }
-      const rgb = hexToRgbNormalized(c.color);
       const refMesh = extractIsosurface(refField, refRes, refRes, refRes, bounds, () => rgb, {
         exactField: (x, y, z) => {
           fillCoordinateContext(x, y, z, scratch);
@@ -299,19 +337,41 @@ export function buildSolidFromConstraints(
     }
   }
 
-  const cellVolume = stepX * stepY * stepZ;
-  const volumeEstimate = insideCount * cellVolume;
-  const projections = computeProjectionsFromField(
-    innerField,
-    resolution,
-    resolution,
-    resolution,
-    bounds
-  );
+  // Fast voxel volume estimate
+  let volumeEstimate = 0;
+  if (activeConstraints.length > 0 && solidMesh.vertexCount > 0) {
+    const vRes = 20;
+    const vx = (bounds.maxX - bounds.minX) / vRes;
+    const vy = (bounds.maxY - bounds.minY) / vRes;
+    const vz = (bounds.maxZ - bounds.minZ) / vRes;
+    let inside = 0;
+    for (let k = 0; k < vRes; k++) {
+      const z = bounds.minZ + (k + 0.5) * vz;
+      for (let j = 0; j < vRes; j++) {
+        const y = bounds.minY + (j + 0.5) * vy;
+        for (let i = 0; i < vRes; i++) {
+          const x = bounds.minX + (i + 0.5) * vx;
+          if (evaluateSolidAtPoint(activeConstraints, firstOctant, x, y, z, scratch) <= 0) {
+            inside++;
+          }
+        }
+      }
+    }
+    volumeEstimate = inside * vx * vy * vz;
+  }
+
+  // Smooth 2D projections + exact 3D projected silhouette meshes
+  const projections = computeSmoothProjections2D(activeConstraints, firstOctant, bounds, 44);
+  if (solidMesh.vertexCount > 0) {
+    projections.XY.mesh3D = projectSolidMeshToPlane(solidMesh, 'XY', bounds, [0.22, 0.74, 0.97]);
+    projections.XZ.mesh3D = projectSolidMeshToPlane(solidMesh, 'XZ', bounds, [0.2, 0.83, 0.6]);
+    projections.YZ.mesh3D = projectSolidMeshToPlane(solidMesh, 'YZ', bounds, [0.98, 0.75, 0.14]);
+  }
 
   return {
     solidMesh,
     wireframeEdges: createBoundingWireframe(bounds),
+    creaseEdges: new Float32Array(seamLines),
     referenceMeshes,
     projections,
     bounds,
@@ -414,7 +474,6 @@ export function buildSolidFromIntegralSpec(
     if (p[2] > maxZ) maxZ = p[2];
   };
 
-  // Emit each parametric face with smooth averaged vertex normals
   const emitSmoothSurface = (
     evalPt: (a: number, b: number) => [number, number, number],
     color: [number, number, number]
@@ -578,11 +637,18 @@ export function buildSolidFromIntegralSpec(
     vertexCount: pos.length / 3,
   };
 
+  const projections = computeProjectionsFromField(pField, pRes, pRes, pRes, bounds);
+  if (solidMesh.vertexCount > 0) {
+    projections.XY.mesh3D = projectSolidMeshToPlane(solidMesh, 'XY', bounds, [0.22, 0.74, 0.97]);
+    projections.XZ.mesh3D = projectSolidMeshToPlane(solidMesh, 'XZ', bounds, [0.2, 0.83, 0.6]);
+    projections.YZ.mesh3D = projectSolidMeshToPlane(solidMesh, 'YZ', bounds, [0.98, 0.75, 0.14]);
+  }
+
   return {
     solidMesh,
     wireframeEdges: createBoundingWireframe(bounds),
     referenceMeshes: [],
-    projections: computeProjectionsFromField(pField, pRes, pRes, pRes, bounds),
+    projections,
     bounds,
     volumeEstimate: 0,
     isEmpty: solidMesh.vertexCount === 0,

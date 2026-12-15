@@ -298,7 +298,9 @@ export function buildWebViewSceneHtml(): string {
     az: 0.72,
     el: 0.52,
     dist: 8.5,
-    target: [0, 0, 1.5],
+    baseTarget: [0, 0, 1.5],
+    panOffset: [0, 0, 0],
+    interactionMode: 'orbit',
     bounds: { minX: -2.4, maxX: 2.4, minY: -2.4, maxY: 2.4, minZ: 0, maxZ: 4.4 },
     showWireframe: true,
     clipEnabled: false,
@@ -306,6 +308,7 @@ export function buildWebViewSceneHtml(): string {
   };
 
   var solidBuf = null;
+  var creaseBuf = null;
   var projBufs = [];
   var projLineBufs = [];
   var refBufs = [];
@@ -397,12 +400,17 @@ export function buildWebViewSceneHtml(): string {
 
     var el = Math.max(-1.48, Math.min(1.48, state.el));
     var ce = Math.cos(el);
-    var eye = [
-      state.target[0] + state.dist * ce * Math.cos(state.az),
-      state.target[1] + state.dist * ce * Math.sin(state.az),
-      state.target[2] + state.dist * Math.sin(el)
+    var tgt = [
+      state.baseTarget[0] + state.panOffset[0],
+      state.baseTarget[1] + state.panOffset[1],
+      state.baseTarget[2] + state.panOffset[2]
     ];
-    var mvp = mulMat4(perspective((42 * Math.PI) / 180, sz.pw / (sz.ph || 1), 0.1, 120), lookAt(eye, state.target));
+    var eye = [
+      tgt[0] + state.dist * ce * Math.cos(state.az),
+      tgt[1] + state.dist * ce * Math.sin(state.az),
+      tgt[2] + state.dist * Math.sin(el)
+    ];
+    var mvp = mulMat4(perspective((42 * Math.PI) / 180, sz.pw / (sz.ph || 1), 0.1, 200), lookAt(eye, tgt));
 
     gl.disable(gl.BLEND);
     gl.depthMask(true);
@@ -411,14 +419,27 @@ export function buildWebViewSceneHtml(): string {
     if (state.showWireframe && wfBuf) drawLines(wfBuf, mvp, 1.0);
 
     if (solidBuf) {
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.0, 1.0);
       drawMesh(solidBuf, mvp, eye, 1.0, state.clipEnabled, state.clipPlane);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+    if (creaseBuf && !state.clipEnabled) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      drawLines(creaseBuf, mvp, 0.8);
+      gl.disable(gl.BLEND);
     }
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(true);
+    for (var i = 0; i < projBufs.length; i++) drawMesh(projBufs[i], mvp, eye, 0.34, false, [0, 0, 0, 0]);
+    gl.depthFunc(gl.LEQUAL);
     gl.depthMask(false);
 
-    for (var i = 0; i < projBufs.length; i++) drawMesh(projBufs[i], mvp, eye, 0.34, false, [0, 0, 0, 0]);
     for (var j = 0; j < projLineBufs.length; j++) drawLines(projLineBufs[j], mvp, 0.9);
     var refAlpha = solidBuf ? 0.28 : 0.78;
     for (var k = 0; k < refBufs.length; k++) drawMesh(refBufs[k], mvp, eye, refAlpha, false, [0, 0, 0, 0]);
@@ -465,8 +486,23 @@ export function buildWebViewSceneHtml(): string {
     }
   }
 
-  // Touch & mouse orbit/pinch
-  var drag = { active: false, count: 0, sx: 0, sy: 0, az: 0, el: 0, pDist: 0, sDist: 8.5 };
+  // Touch orbit + free pan (2 fingers or 1 finger in 'pan' mode)
+  var drag = { active: false, count: 0, sx: 0, sy: 0, mx: 0, my: 0, az: 0, el: 0, pDist: 0, sDist: 8.5, sPan: [0, 0, 0] };
+
+  function applyPanDelta(dx, dy) {
+    var scale = state.dist * 0.0022;
+    var rx = -Math.sin(state.az);
+    var ry = Math.cos(state.az);
+    var se = Math.sin(state.el), ce = Math.cos(state.el);
+    var ux = -se * Math.cos(state.az);
+    var uy = -se * Math.sin(state.az);
+    var uz = ce;
+    state.panOffset = [
+      drag.sPan[0] - dx * scale * rx + dy * scale * ux,
+      drag.sPan[1] - dx * scale * ry + dy * scale * uy,
+      drag.sPan[2] + dy * scale * uz
+    ];
+  }
 
   canvas.addEventListener('touchstart', function (e) {
     e.preventDefault();
@@ -477,8 +513,11 @@ export function buildWebViewSceneHtml(): string {
     drag.az = state.az;
     drag.el = state.el;
     drag.sDist = state.dist;
+    drag.sPan = state.panOffset.slice();
     if (t.length >= 2) {
       drag.pDist = Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+      drag.mx = 0.5 * (t[0].clientX + t[1].clientX);
+      drag.my = 0.5 * (t[0].clientY + t[1].clientY);
     } else {
       drag.sx = t[0].clientX;
       drag.sy = t[0].clientY;
@@ -493,8 +532,11 @@ export function buildWebViewSceneHtml(): string {
       drag.az = state.az;
       drag.el = state.el;
       drag.sDist = state.dist;
+      drag.sPan = state.panOffset.slice();
       if (t.length >= 2) {
         drag.pDist = Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+        drag.mx = 0.5 * (t[0].clientX + t[1].clientX);
+        drag.my = 0.5 * (t[0].clientY + t[1].clientY);
       } else if (t.length === 1) {
         drag.sx = t[0].clientX;
         drag.sy = t[0].clientY;
@@ -504,12 +546,19 @@ export function buildWebViewSceneHtml(): string {
     if (t.length >= 2) {
       var d = Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
       if (drag.pDist > 10) {
-        state.dist = Math.max(3.0, Math.min(24, drag.sDist * (drag.pDist / Math.max(10, d))));
+        state.dist = Math.max(1.8, Math.min(35, drag.sDist * (drag.pDist / Math.max(10, d))));
       }
+      var curMx = 0.5 * (t[0].clientX + t[1].clientX);
+      var curMy = 0.5 * (t[0].clientY + t[1].clientY);
+      applyPanDelta(curMx - drag.mx, curMy - drag.my);
     } else if (t.length === 1) {
-      state.az = drag.az - (t[0].clientX - drag.sx) * 0.011;
-      state.el = Math.max(-1.45, Math.min(1.45, drag.el + (t[0].clientY - drag.sy) * 0.01));
-      postRN({ type: 'preset', value: 'custom' });
+      if (state.interactionMode === 'pan') {
+        applyPanDelta(t[0].clientX - drag.sx, t[0].clientY - drag.sy);
+      } else {
+        state.az = drag.az - (t[0].clientX - drag.sx) * 0.011;
+        state.el = Math.max(-1.45, Math.min(1.45, drag.el + (t[0].clientY - drag.sy) * 0.01));
+        postRN({ type: 'preset', value: 'custom' });
+      }
     }
     scheduleDraw();
   }, { passive: false });
@@ -531,13 +580,29 @@ export function buildWebViewSceneHtml(): string {
   window.__calcvol = {
     setScene: function (p) {
       state.bounds = p.bounds;
-      state.target = [
+      state.baseTarget = [
         (p.bounds.minX + p.bounds.maxX) * 0.5,
         (p.bounds.minY + p.bounds.maxY) * 0.5,
         (p.bounds.minZ + p.bounds.maxZ) * 0.5
       ];
       deleteMesh(solidBuf);
       solidBuf = uploadMesh(p.solid);
+
+      deleteLines(creaseBuf);
+      if (p.creases) {
+        var cp = b64ToF32(p.creases);
+        if (cp.length) {
+          var cc = new Float32Array(cp.length);
+          for (var ci = 0; ci < cp.length / 3; ci++) {
+            cc[ci * 3] = 0.06; cc[ci * 3 + 1] = 0.1; cc[ci * 3 + 2] = 0.18;
+          }
+          creaseBuf = uploadLines(cp, cc);
+        } else {
+          creaseBuf = null;
+        }
+      } else {
+        creaseBuf = null;
+      }
 
       for (var i = 0; i < refBufs.length; i++) deleteMesh(refBufs[i]);
       refBufs = (p.refs || []).map(uploadMesh).filter(Boolean);
@@ -591,7 +656,14 @@ export function buildWebViewSceneHtml(): string {
       scheduleDraw();
     },
     zoom: function (delta) {
-      state.dist = Math.max(3.0, Math.min(24, state.dist + delta));
+      state.dist = Math.max(1.8, Math.min(35, state.dist + delta));
+      scheduleDraw();
+    },
+    setInteractionMode: function (mode) {
+      state.interactionMode = mode === 'pan' ? 'pan' : 'orbit';
+    },
+    resetPan: function () {
+      state.panOffset = [0, 0, 0];
       scheduleDraw();
     }
   };

@@ -160,4 +160,47 @@ describe('SolidGeometry', () => {
     expect(model.referenceMeshes).toHaveLength(1);
     expect(model.referenceMeshes[0].vertexCount).toBeGreaterThan(100);
   });
+
+  it('produces exact smooth intersection creaseEdges and XY projection for truncated paraboloid', () => {
+    const roof = parseConstraint('z <= 4 - x^2 - y^2', { id: 'roof', color: '#38BDF8' });
+    const floor = parseConstraint('z >= 0', { id: 'floor', color: '#34D399' });
+    const model = buildSolidFromConstraints([roof, floor], {
+      bounds: { minX: -2.4, maxX: 2.4, minY: -2.4, maxY: 2.4, minZ: 0, maxZ: 4.4 },
+      resolution: 32,
+    });
+
+    expect(model.creaseEdges).toBeDefined();
+    const creases = model.creaseEdges!;
+    expect(creases.length).toBeGreaterThan(60);
+
+    let validCreasePts = 0;
+    const totalCreasePts = creases.length / 3;
+    for (let i = 0; i < totalCreasePts; i++) {
+      const x = creases[i * 3];
+      const y = creases[i * 3 + 1];
+      const z = creases[i * 3 + 2];
+      if (Math.abs(z) < 0.01 && Math.abs(Math.hypot(x, y) - 2) < 0.025) {
+        validCreasePts++;
+      }
+    }
+    expect(validCreasePts / totalCreasePts).toBeGreaterThan(0.99);
+
+    // XY projection area must be within ±3% of 4*pi and contour points on r=2
+    const xy = model.projections.XY;
+    expect(xy.areaEstimate).toBeGreaterThan(4 * Math.PI * 0.97);
+    expect(xy.areaEstimate).toBeLessThan(4 * Math.PI * 1.03);
+
+    const segs = xy.contourSegments2D;
+    expect(segs.length).toBeGreaterThan(40);
+    let validContourPts = 0;
+    const totalContourPts = segs.length / 2;
+    for (let i = 0; i < totalContourPts; i++) {
+      const u = segs[i * 2];
+      const v = segs[i * 2 + 1];
+      if (Math.abs(Math.hypot(u, v) - 2) < 0.025) {
+        validContourPts++;
+      }
+    }
+    expect(validContourPts / totalContourPts).toBeGreaterThan(0.98);
+  });
 });
