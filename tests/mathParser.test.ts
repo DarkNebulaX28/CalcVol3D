@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classifySurface,
+  formatMathPretty,
+  insertAtCursor,
   MathParseError,
   parseConstraint,
+  parseConstraints,
   parseExpression,
+  smartBackspace,
 } from '../src/domains/MathParser';
 
 describe('MathParser', () => {
@@ -48,5 +53,49 @@ describe('MathParser', () => {
     expect(() => parseConstraint('x^2 + y^2')).toThrowError(/operador de relación/i);
     expect(() => parseConstraint('0 <= z <= 4')).toThrowError(/una sola relación/i);
     expect(() => parseExpression('sin(x')).toThrowError(/paréntesis/i);
+  });
+
+  it('supports GeoGebra-style parseConstraints: chained inequalities, bare expressions, f(x,y), √ and **', () => {
+    const chained = parseConstraints('0 <= z <= 4 - x^2 - y^2');
+    expect(chained.kind).toBe('chained');
+    expect(chained.constraints).toHaveLength(2);
+    expect(chained.constraints[0].evaluateSigned(0, 0, 1)).toBeLessThan(0);
+    expect(chained.constraints[1].evaluateSigned(0, 0, 1)).toBeLessThan(0);
+    expect(chained.constraints[0].evaluateSigned(0, 0, -1)).toBeGreaterThan(0);
+
+    const revChained = parseConstraints('4 >= z >= 0');
+    expect(revChained.kind).toBe('chained');
+    expect(revChained.constraints).toHaveLength(2);
+
+    expect(() => parseConstraints('0 <= z >= 4')).toThrowError(/mismo sentido/i);
+
+    const bare = parseConstraints('4 - x^2 - y^2', { defaultSide: '=' });
+    expect(bare.kind).toBe('expression');
+    expect(bare.implicitTarget).toBe('z');
+    expect(bare.constraints[0].isReferenceOnly).toBe(true);
+    expect(bare.surfaceLabel).toBe('Paraboloide');
+
+    const fnHeader = parseConstraints('f(x, y) = sqrt(x**2 + y**2)');
+    expect(fnHeader.kind).toBe('equation');
+    expect(fnHeader.constraints[0].evaluateEqualityResidual(3, 4, 5)).toBeCloseTo(0, 6);
+
+    const unicodeSqrt = parseConstraints('z <= √(x² + y²)');
+    expect(unicodeSqrt.constraints[0].evaluateSigned(3, 4, 4)).toBeLessThan(0);
+  });
+
+  it('formats math pretty, classifies surfaces, and supports smartBackspace/insertAtCursor', () => {
+    expect(formatMathPretty('z <= 4 - x^2 - y^2')).toBe('z ≤ 4 − x² − y²');
+    expect(formatMathPretty('sqrt(x^2 + y^2)')).toBe('√(x² + y²)');
+
+    expect(classifySurface([parseConstraint('x^2 + y^2 + z^2 = 4')]).name).toBe('Esfera');
+    expect(classifySurface([parseConstraint('x^2 + y^2 = 4')]).name).toBe('Cilindro');
+    expect(classifySurface([parseConstraint('z = sqrt(x^2 + y^2)')]).name).toBe('Cono');
+    expect(classifySurface([parseConstraint('x + y + z = 3')]).name).toBe('Plano');
+
+    const ins = insertAtCursor('z = ', 4, 'sqrt()', 1);
+    expect(ins).toEqual({ text: 'z = sqrt()', cursor: 9 });
+
+    const bs = smartBackspace('z = theta', 9);
+    expect(bs).toEqual({ text: 'z = ', cursor: 4 });
   });
 });

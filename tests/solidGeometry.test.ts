@@ -145,4 +145,19 @@ describe('SolidGeometry', () => {
     expect(sphSolid.isEmpty).toBe(false);
     expect(sphSolid.projections.XY.areaEstimate).toBeGreaterThan(0);
   });
+
+  it('builds smooth visible reference surface for pure "=" GeoGebra equations', () => {
+    const surface = parseConstraint('z = 4 - x^2 - y^2', {
+      defaultSide: '=',
+      color: '#38BDF8',
+    });
+    const model = buildSolidFromConstraints([surface], {
+      bounds: { minX: -2.5, maxX: 2.5, minY: -2.5, maxY: 2.5, minZ: 0, maxZ: 4.5 },
+      resolution: 26,
+    });
+
+    expect(model.isEmpty).toBe(false);
+    expect(model.referenceMeshes).toHaveLength(1);
+    expect(model.referenceMeshes[0].vertexCount).toBeGreaterThan(100);
+  });
 });
