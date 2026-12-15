@@ -76,80 +76,79 @@ export function evaluateIntegral(spec: IntegralSpec): IntegralResult {
     const midVar = spec.limits.middleVar;
     const innerVar = spec.limits.innerVar ?? 'z';
 
-    const value = integrate1D(
-      (u) => {
-        const baseVars: Record<string, number> = { [outerVar]: u };
-        const baseCtx = makeContextForVars(spec, baseVars);
-        const c = midMinExpr.evaluate(baseCtx);
-        const d = midMaxExpr.evaluate(baseCtx);
-        if (!Number.isFinite(c) || !Number.isFinite(d)) {
-          return 0;
-        }
-        if (c > d) {
-          invertedMiddleCount++;
-        }
+    const evalOuterSlice = (u: number): number => {
+      const baseVars: Record<string, number> = { [outerVar]: u };
+      const baseCtx = makeContextForVars(spec, baseVars);
+      const c = midMinExpr.evaluate(baseCtx);
+      const d = midMaxExpr.evaluate(baseCtx);
+      if (!Number.isFinite(c) || !Number.isFinite(d)) {
+        return 0;
+      }
+      if (c > d) {
+        invertedMiddleCount++;
+      }
 
-        if (spec.dimension === 'double') {
-          return integrate1D(
-            (v) => {
-              const ctx = makeContextForVars(spec, { [outerVar]: u, [midVar]: v });
-              const fVal = integrandExpr.evaluate(ctx);
-              if (!Number.isFinite(fVal)) {
-                return 0;
-              }
-              const jacobian = spec.coordinateSystem === 'cylindrical' ? ctx.r : 1;
-              return fVal * jacobian;
-            },
-            c,
-            d,
-            2
-          );
-        }
-
+      if (spec.dimension === 'double') {
         return integrate1D(
           (v) => {
-            const midCtx = makeContextForVars(spec, { [outerVar]: u, [midVar]: v });
-            const e = innerMinExpr!.evaluate(midCtx);
-            const f = innerMaxExpr!.evaluate(midCtx);
-            if (!Number.isFinite(e) || !Number.isFinite(f)) {
+            const ctx = makeContextForVars(spec, { [outerVar]: u, [midVar]: v });
+            const fVal = integrandExpr.evaluate(ctx);
+            if (!Number.isFinite(fVal)) {
               return 0;
             }
-            if (e > f) {
-              invertedInnerCount++;
-            }
-            return integrate1D(
-              (w) => {
-                const ctx = makeContextForVars(spec, {
-                  [outerVar]: u,
-                  [midVar]: v,
-                  [innerVar]: w,
-                });
-                const fVal = integrandExpr.evaluate(ctx);
-                if (!Number.isFinite(fVal)) {
-                  return 0;
-                }
-                let jacobian = 1;
-                if (spec.coordinateSystem === 'cylindrical') {
-                  jacobian = ctx.r;
-                } else if (spec.coordinateSystem === 'spherical') {
-                  jacobian = ctx.rho * ctx.rho * Math.sin(ctx.phi);
-                }
-                return fVal * jacobian;
-              },
-              e,
-              f,
-              2
-            );
+            const jacobian = spec.coordinateSystem === 'cylindrical' ? ctx.r : 1;
+            return fVal * jacobian;
           },
           c,
           d,
           2
         );
-      },
-      a,
-      b,
-      2
-    );
+      }
+
+      return integrate1D(
+        (v) => {
+          const midCtx = makeContextForVars(spec, { [outerVar]: u, [midVar]: v });
+          const e = innerMinExpr!.evaluate(midCtx);
+          const f = innerMaxExpr!.evaluate(midCtx);
+          if (!Number.isFinite(e) || !Number.isFinite(f)) {
+            return 0;
+          }
+          if (e > f) {
+            invertedInnerCount++;
+          }
+          return integrate1D(
+            (w) => {
+              const ctx = makeContextForVars(spec, {
+                [outerVar]: u,
+                [midVar]: v,
+                [innerVar]: w,
+              });
+              const fVal = integrandExpr.evaluate(ctx);
+              if (!Number.isFinite(fVal)) {
+                return 0;
+              }
+              let jacobian = 1;
+              if (spec.coordinateSystem === 'cylindrical') {
+                jacobian = ctx.r;
+              } else if (spec.coordinateSystem === 'spherical') {
+                jacobian = ctx.rho * ctx.rho * Math.sin(ctx.phi);
+              }
+              return fVal * jacobian;
+            },
+            e,
+            f,
+            2
+          );
+        },
+        c,
+        d,
+        2
+      );
+    };
+
+    const value = integrate1D(evalOuterSlice, a, b, 2);
+    const uMid = 0.5 * (a + b);
+    const midSliceVal = evalOuterSlice(uMid);
 
     if (invertedMiddleCount > 0) {
       warnings.push(
@@ -178,7 +177,13 @@ export function evaluateIntegral(spec: IntegralSpec): IntegralResult {
       value,
       formattedExactHint: detectClosedFormHint(value),
       jacobianExpression: jac.label,
-      steps: generateGuidedSteps(spec, value),
+      steps: generateGuidedSteps(spec, value, {
+        varName: outerVar,
+        midpoint: uMid,
+        sliceValue: midSliceVal,
+        a,
+        b,
+      }),
       warnings,
       isValid: true,
     };

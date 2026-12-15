@@ -72,7 +72,7 @@ export default function IntegralsScreen() {
   const [focusedField, setFocusedField] = useState<FormulaFieldKey>('middleMax');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [useSystemKeyboard, setUseSystemKeyboard] = useState(false);
-  const [showPreview3D, setShowPreview3D] = useState(false);
+  const [showPreview3D, setShowPreview3D] = useState(true);
   const [isInteracting3D, setIsInteracting3D] = useState(false);
 
   const cursorMapRef = useRef<Partial<Record<FormulaFieldKey, number>>>({});
@@ -480,7 +480,7 @@ export default function IntegralsScreen() {
           <View style={{ marginBottom: 12 }}>
             <SolidViewport3D
               solidModel={previewSolid}
-              height={235}
+              height={215}
               subtitle="Sólido desde tus límites"
               onInteractChange={(interacting) => {
                 setIsInteracting3D(interacting);
@@ -490,7 +490,18 @@ export default function IntegralsScreen() {
           </View>
         )}
 
-        <StepByStepGuide steps={result.steps} defaultExpanded={false} />
+        <StepByStepGuide
+          title="Procedimiento de integración"
+          steps={result.steps}
+          defaultExpanded={true}
+          defaultMode="guided"
+          onStepAction={(id) => {
+            if (id === 'toggle_preview') {
+              setShowPreview3D((p) => !p);
+              setKeyboardVisible(false);
+            }
+          }}
+        />
       </ScrollView>
 
       <GeoGebraMathKeyboard

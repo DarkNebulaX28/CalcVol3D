@@ -23,7 +23,9 @@ describe('LineIntegrals & parametric t parser', () => {
       const res = evaluateLineIntegral(preset.spec);
       expect(res.isValid).toBe(true);
       expect(Math.abs(res.value - preset.expectedValue)).toBeLessThan(1e-3);
-      expect(res.steps).toHaveLength(4);
+      expect(res.steps).toHaveLength(5);
+      expect(res.steps[0].visualCue).toBeTruthy();
+      expect(res.steps[1].formula).toContain("r'");
       expect(res.arcLength).toBeGreaterThan(0);
     }
   });

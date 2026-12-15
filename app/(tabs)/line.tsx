@@ -455,7 +455,12 @@ export default function LineIntegralsScreen() {
 
         {/* Step by Step Guide */}
         {result.isValid && result.steps.length > 0 && (
-          <StepByStepGuide steps={result.steps} />
+          <StepByStepGuide
+            title="Procedimiento de integral de línea"
+            steps={result.steps}
+            defaultExpanded={true}
+            defaultMode="guided"
+          />
         )}
       </ScrollView>
 

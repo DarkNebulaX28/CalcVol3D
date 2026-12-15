@@ -46,6 +46,9 @@ export interface IntegralStep {
   title: string;
   formula: string;
   explanation: string;
+  visualCue?: string;
+  actionLabel?: string;
+  actionId?: string;
 }
 
 export interface IntegralResult {

@@ -119,7 +119,19 @@ export function getJacobianDescription(spec: IntegralSpec): {
   }
 }
 
-export function generateGuidedSteps(spec: IntegralSpec, value: number): IntegralStep[] {
+export interface OuterSliceSample {
+  varName: string;
+  midpoint: number;
+  sliceValue: number;
+  a: number;
+  b: number;
+}
+
+export function generateGuidedSteps(
+  spec: IntegralSpec,
+  value: number,
+  outerSliceSample?: OuterSliceSample
+): IntegralStep[] {
   const { limits, dimension, coordinateSystem, integrand, order } = spec;
   const jac = getJacobianDescription(spec);
   const outerV = prettyVar(limits.outerVar);
@@ -136,57 +148,97 @@ export function generateGuidedSteps(spec: IntegralSpec, value: number): Integral
         : 'Esféricas';
 
   const jacSuffix = jac.label === '1' ? '' : ` · ${jac.label}`;
-  const diffOrder = order.replaceAll('theta', 'θ').replaceAll('rho', 'ρ').replaceAll('phi', 'φ').replaceAll('_', ' ');
+  const diffOrder = order
+    .replaceAll('theta', 'θ')
+    .replaceAll('rho', 'ρ')
+    .replaceAll('phi', 'φ')
+    .replaceAll('_', ' ');
+
+  const isVolume = integrand.trim() === '1';
 
   const steps: IntegralStep[] = [
     {
       stepNumber: 1,
       title: `Sistema ${systemLabel} y Jacobiano`,
-      formula: dimension === 'double' ? `dA = ${jac.label === '1' ? diffOrder : `${jac.label} ${diffOrder}`}` : `dV = ${jac.label === '1' ? diffOrder : `${jac.label} ${diffOrder}`}`,
+      formula:
+        dimension === 'double'
+          ? `dA = ${jac.label === '1' ? diffOrder : `${jac.label} ${diffOrder}`}`
+          : `dV = ${jac.label === '1' ? diffOrder : `${jac.label} ${diffOrder}`}`,
       explanation: jac.explanation,
+      visualCue:
+        jac.label === '1'
+          ? 'En cartesianas el elemento diferencial es un prisma recto sin factor de escala.'
+          : `El Jacobiano ${jac.label} compensa la curvatura del sistema ${systemLabel.toLowerCase()} al deformar el volumen.`,
     },
   ];
 
   if (dimension === 'triple') {
+    const innerExpr = `∫[${limits.innerMin ?? '0'}..${limits.innerMax ?? '1'}] (${integrand})${jacSuffix} d${innerV}`;
     steps.push({
       stepNumber: 2,
-      title: `Límite interno en ${innerV} (techo y piso)`,
-      formula: `${limits.innerMin ?? '0'} ≤ ${innerV} ≤ ${limits.innerMax ?? '1'}`,
-      explanation: `Al fijar (${outerV}, ${midV}), la variable ${innerV} recorre desde la superficie inferior hasta la superior del sólido.`,
+      title: `1ª etapa: Integral interna en ${innerV} (techo y piso)`,
+      formula: `${innerExpr}   (${limits.innerMin ?? '0'} ≤ ${innerV} ≤ ${limits.innerMax ?? '1'})`,
+      explanation: `Manteniendo fijas (${outerV}, ${midV}), se integra ${innerV} desde la superficie inferior hasta la superior del sólido.`,
+      visualCue:
+        'En 3D, esta etapa mide la columna o altura vertical entre el piso y el techo del sólido.',
     });
     steps.push({
       stepNumber: 3,
-      title: `Región proyectada en (${outerV}, ${midV})`,
+      title: `2ª etapa: Región proyectada en (${outerV}, ${midV})`,
       formula: `${limits.outerMin} ≤ ${outerV} ≤ ${limits.outerMax},   ${limits.middleMin} ≤ ${midV} ≤ ${limits.middleMax}`,
-      explanation: `Estos límites describen la sombra 2D del sólido sobre el plano correspondiente para barrer toda la base.`,
+      explanation: `Al eliminar ${innerV}, la integral se reduce a una doble sobre la sombra 2D del sólido en el plano (${outerV}, ${midV}).`,
+      visualCue:
+        'Corresponde a la sombra proyectada del sólido que delimita la base de integración.',
     });
   } else {
     steps.push({
       stepNumber: 2,
-      title: `Región 2D en (${outerV}, ${midV})`,
-      formula: `${limits.outerMin} ≤ ${outerV} ≤ ${limits.outerMax},   ${limits.middleMin} ≤ ${midV} ≤ ${limits.middleMax}`,
-      explanation: `La curva inferior y superior de ${midV} en función de ${outerV} delimitan la región D de integración.`,
+      title: `1ª etapa: Integral interna en ${midV}`,
+      formula: `∫[${limits.middleMin}..${limits.middleMax}] (${integrand})${jacSuffix} d${midV}`,
+      explanation: `Para cada ${outerV} fijo, ${midV} barre desde la curva inferior hasta la superior de la región D.`,
+      visualCue:
+        'Representa un corte o franja perpendicular al eje externo dentro de la región 2D.',
+    });
+    steps.push({
+      stepNumber: 3,
+      title: `2ª etapa: Barrido externo en ${outerV}`,
+      formula: `${limits.outerMin} ≤ ${outerV} ≤ ${limits.outerMax}`,
+      explanation: `Se acumulan las franjas calculadas en el paso anterior a lo largo de todo el intervalo de ${outerV}.`,
+      visualCue:
+        'Cada valor de la variable externa suma una nueva rebanada al resultado total.',
     });
   }
 
+  const sliceExample =
+    outerSliceSample && Number.isFinite(outerSliceSample.sliceValue)
+      ? `   ·   En ${outerV} = ${Number(outerSliceSample.midpoint.toFixed(3))}: A(${outerV}) ≈ ${Number(outerSliceSample.sliceValue.toFixed(4))}`
+      : '';
+
   steps.push({
-    stepNumber: steps.length + 1,
-    title: 'Integral iterada completa',
+    stepNumber: 4,
+    title: 'Integral iterada completa y corte medio',
     formula:
       dimension === 'double'
-        ? `∫[${limits.outerMin}..${limits.outerMax}] ∫[${limits.middleMin}..${limits.middleMax}] (${integrand})${jacSuffix} ${diffOrder}`
-        : `∫[${limits.outerMin}..${limits.outerMax}] ∫[${limits.middleMin}..${limits.middleMax}] ∫[${limits.innerMin ?? '0'}..${limits.innerMax ?? '1'}] (${integrand})${jacSuffix} ${diffOrder}`,
+        ? `∫[${limits.outerMin}..${limits.outerMax}] ∫[${limits.middleMin}..${limits.middleMax}] (${integrand})${jacSuffix} ${diffOrder}${sliceExample}`
+        : `∫[${limits.outerMin}..${limits.outerMax}] ∫[${limits.middleMin}..${limits.middleMax}] ∫[${limits.innerMin ?? '0'}..${limits.innerMax ?? '1'}] (${integrand})${jacSuffix} ${diffOrder}${sliceExample}`,
     explanation:
-      'Se integra de adentro hacia afuera manteniendo constantes las variables exteriores en cada etapa.',
+      'Se integra de adentro hacia afuera. El valor en el punto medio muestra cuánto aporta una sección transversal típica.',
+    visualCue:
+      'Observa en el visor 3D cómo la forma del sólido coincide con estos límites de integración.',
+    actionLabel: 'Alternar vista 3D',
+    actionId: 'toggle_preview',
   });
 
   const hint = detectClosedFormHint(value);
   steps.push({
-    stepNumber: steps.length + 1,
-    title: 'Resultado numérico',
+    stepNumber: 5,
+    title: isVolume ? 'Volumen / Resultado final' : 'Resultado numérico final',
     formula: hint ? `${value.toFixed(4)}  (${hint})` : `${value.toFixed(4)}`,
-    explanation:
-      'Calculado por cuadratura compuesta de Gauss-Legendre directamente en el dispositivo.',
+    explanation: isVolume
+      ? 'Como el integrando es 1, el resultado representa el volumen (o área en 2D) exacto de la región encerrada.'
+      : 'Calculado por cuadratura compuesta de Gauss-Legendre directamente en el dispositivo.',
+    visualCue:
+      'Compara este valor con el estimado geométrico del sólido en la pestaña Sólido.',
   });
 
   return steps;

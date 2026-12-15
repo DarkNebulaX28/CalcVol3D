@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -14,14 +14,20 @@ import { GeoGebraMathKeyboard } from '../../src/components/GeoGebraMathKeyboard'
 import { PrecisionSlider } from '../../src/components/PrecisionSlider';
 import { Projection2DCard } from '../../src/components/Projection2DCard';
 import { SolidViewport3D } from '../../src/components/SolidViewport3D';
+import { StepByStepGuide } from '../../src/components/StepByStepGuide';
 import { TactilePressable } from '../../src/components/TactilePressable';
+import { detectClosedFormHint } from '../../src/domains/IntegralCalculus';
 import { insertAtCursor, smartBackspace } from '../../src/domains/MathParser';
-import { ProjectionPlane, SliceAxis } from '../../src/domains/SolidGeometry';
+import {
+  generateSolidVolumeSteps,
+  ProjectionPlane,
+  SliceAxis,
+} from '../../src/domains/SolidGeometry';
 import { SOLID_EXERCISES_CATALOG } from '../../src/domains/StudyExercises';
 import { MeshQuality, SideMode, useWorkspace } from '../../src/state/WorkspaceContext';
 import { COLORS, RADII } from '../../src/theme/tokens';
 
-type StudioTab = 'algebra' | 'slices' | 'settings';
+type StudioTab = 'algebra' | 'slices' | 'steps' | 'settings';
 
 export default function SolidStudioScreen() {
   const router = useRouter();
@@ -31,6 +37,7 @@ export default function SolidStudioScreen() {
     firstOctant,
     bounds,
     activeSource,
+    integralSpec,
     viewOptions,
     solidModel,
     sliceData,
@@ -186,6 +193,39 @@ export default function SolidStudioScreen() {
     }
   };
 
+  const volumeSteps = useMemo(
+    () =>
+      generateSolidVolumeSteps({
+        equations: parsedEquations.map((pe) => ({
+          pretty: pe.pretty,
+          label: pe.autoLabel,
+          enabled: pe.item.enabled,
+        })),
+        firstOctant,
+        solidModel,
+        sliceData,
+        activeSource,
+        integralSpec,
+        volumeHint:
+          solidModel.volumeEstimate > 0
+            ? detectClosedFormHint(solidModel.volumeEstimate)
+            : null,
+      }),
+    [parsedEquations, firstOctant, solidModel, sliceData, activeSource, integralSpec]
+  );
+
+  const handleVolumeStepAction = (actionId: string) => {
+    if (actionId === 'toggle_refs') {
+      updateViewOptions({ showReferenceSurfaces: !viewOptions.showReferenceSurfaces });
+    } else if (actionId === 'show_xy') {
+      updateViewOptions({ showXY: true, activeProjectionCard: 'XY' });
+    } else if (actionId === 'enable_slice') {
+      updateViewOptions({ sliceEnabled: true });
+    } else if (actionId === 'open_integrals') {
+      router.push('/(tabs)/integrals');
+    }
+  };
+
   const axisMin =
     viewOptions.sliceAxis === 'X'
       ? bounds.minX
@@ -290,7 +330,8 @@ export default function SolidStudioScreen() {
           {(
             [
               { key: 'algebra', label: `Álgebra (${equations.length})`, icon: 'list-outline' },
-              { key: 'slices', label: 'Cortes y Sombras', icon: 'layers-outline' },
+              { key: 'slices', label: 'Cortes', icon: 'layers-outline' },
+              { key: 'steps', label: 'Pasos', icon: 'footsteps-outline' },
               { key: 'settings', label: 'Ajustes', icon: 'options-outline' },
             ] as Array<{ key: StudioTab; label: string; icon: keyof typeof Ionicons.glyphMap }>
           ).map((t) => {
@@ -543,6 +584,16 @@ export default function SolidStudioScreen() {
               }
             />
           </View>
+        )}
+
+        {studioTab === 'steps' && (
+          <StepByStepGuide
+            title="Cómo se construye y calcula este volumen"
+            steps={volumeSteps}
+            defaultExpanded={true}
+            defaultMode="guided"
+            onStepAction={handleVolumeStepAction}
+          />
         )}
 
         {studioTab === 'settings' && (

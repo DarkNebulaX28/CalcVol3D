@@ -164,6 +164,25 @@ export function evaluateLineIntegral(spec: LineIntegralSpec): LineIntegralResult
       Math.hypot(xb - xa, yb - ya, zb - za) < 1e-3 &&
       Math.abs(b - a) > 1e-6;
 
+    const tMid = 0.5 * (a + b);
+    const [xm, ym, zm] = evalCurve(tMid);
+    const [dxm, dym, dzm] = evalDerivative(tMid);
+    const speedMid = Math.hypot(dxm, dym, dzm);
+    const midCtx = buildPointContext(xm, ym, zm, tMid, {});
+
+    let midEvalFormula = '';
+    if (spec.mode === 'scalar') {
+      const fParsed = parseExpression(spec.scalarIntegrand || '1');
+      const fMid = fParsed.evaluate(midCtx);
+      midEvalFormula = `f(r(${formatNum(tMid)})) ≈ ${formatNum(fMid)}  ·  f · ‖r'‖ ≈ ${formatNum(fMid * speedMid)}`;
+    } else {
+      const pVal = parseExpression(spec.vectorField.pExpr || '0').evaluate(midCtx);
+      const qVal = parseExpression(spec.vectorField.qExpr || '0').evaluate(midCtx);
+      const rVal = parseExpression(spec.vectorField.rExpr || '0').evaluate(midCtx);
+      const dotMid = pVal * dxm + qVal * dym + rVal * dzm;
+      midEvalFormula = `F(r(${formatNum(tMid)})) = (${formatNum(pVal)}, ${formatNum(qVal)}, ${formatNum(rVal)})  ·  F · r' ≈ ${formatNum(dotMid)}`;
+    }
+
     const hint = value === 0 ? '= 0' : detectClosedFormHint(value) ?? undefined;
 
     const xPretty = formatMathPretty(spec.curve.xExpr || '0');
@@ -175,42 +194,67 @@ export function evaluateLineIntegral(spec: LineIntegralSpec): LineIntegralResult
     const steps: IntegralStep[] = [
       {
         stepNumber: 1,
-        title: 'Parametrización de la curva C',
-        formula: `r(t) = (${xPretty}, ${yPretty}, ${zPretty}),  t ∈ [${aPretty}, ${bPretty}]`,
+        title: 'Parametrización y extremos de la curva C',
+        formula: `r(t) = (${xPretty}, ${yPretty}, ${zPretty}),  t ∈ [${aPretty}, ${bPretty}]   |   r(a) ≈ (${formatNum(xa)}, ${formatNum(ya)}, ${formatNum(za)})`,
         explanation: isClosedCurve
-          ? 'La curva es cerrada (r(a) = r(b)) y se recorre desde t = a hasta t = b.'
-          : 'La curva se recorre de forma orientada desde t = a hasta t = b.',
+          ? 'La curva es cerrada (r(a) = r(b)) y se recorre de forma orientada desde t = a hasta t = b.'
+          : `La curva inicia en r(a) ≈ (${formatNum(xa)}, ${formatNum(ya)}, ${formatNum(za)}) y termina en r(b) ≈ (${formatNum(xb)}, ${formatNum(yb)}, ${formatNum(zb)}).`,
+        visualCue: 'La línea cyan en el visor 3D dibuja la trayectoria exacta desde r(a) hasta r(b).',
       },
       {
         stepNumber: 2,
-        title: spec.mode === 'scalar' ? 'Vector tangente y diferencial ds' : 'Vector tangente y diferencial dr',
+        title:
+          spec.mode === 'scalar'
+            ? "Vector tangente r'(t) y rapidez ‖r'(t)‖"
+            : "Vector tangente r'(t) y diferencial dr",
         formula:
           spec.mode === 'scalar'
-            ? "ds = ‖r'(t)‖ dt = √(x'(t)² + y'(t)² + z'(t)²) dt"
-            : "dr = r'(t) dt = (x'(t), y'(t), z'(t)) dt",
+            ? `ds = ‖r'(t)‖ dt   |   En t = ${formatNum(tMid)}: r' ≈ (${formatNum(dxm)}, ${formatNum(dym)}, ${formatNum(dzm)}), ‖r'‖ ≈ ${formatNum(speedMid)}`
+            : `dr = r'(t) dt   |   En t = ${formatNum(tMid)}: r' ≈ (${formatNum(dxm)}, ${formatNum(dym)}, ${formatNum(dzm)})`,
         explanation:
           spec.mode === 'scalar'
-            ? 'El elemento de longitud de arco ds escala el integrando por la rapidez de la parametrización.'
-            : 'El diferencial vectorial dr proyecta el campo F sobre el vector tangente a la trayectoria.',
+            ? 'La derivada r\'(t) da el vector tangente a la curva; su norma ‖r\'(t)‖ escala dt al elemento de arco ds.'
+            : 'La derivada r\'(t) indica la dirección instantánea del desplazamiento dr = r\'(t) dt.',
+        visualCue:
+          "Las flechas amarillas sobre la curva muestran la orientación de r'(t).",
       },
       {
         stepNumber: 3,
-        title: 'Integral definida en el parámetro t',
+        title:
+          spec.mode === 'scalar'
+            ? 'Evaluación de f(r(t)) sobre la curva'
+            : "Producto punto F(r(t)) · r'(t) (trabajo local)",
+        formula: midEvalFormula,
+        explanation:
+          spec.mode === 'scalar'
+            ? 'Se sustituye cada coordenada (x, y, z) por (x(t), y(t), z(t)) en la función escalar f.'
+            : 'El producto punto mide qué tanto empuja el campo vectorial F en la dirección tangente de la curva.',
+        visualCue:
+          spec.mode === 'scalar'
+            ? 'La cortina translúcida 3D representa la altura f(r(t)) levantada sobre la trayectoria.'
+            : 'Flechas verdes aportan trabajo positivo (F·T > 0) y corales trabajo negativo (F·T < 0).',
+      },
+      {
+        stepNumber: 4,
+        title: 'Integral definida reducida en el parámetro t',
         formula:
           spec.mode === 'scalar'
             ? `∫[${aPretty}, ${bPretty}] (${formatMathPretty(spec.scalarIntegrand || '1')}) · ‖r'(t)‖ dt`
             : `∫[${aPretty}, ${bPretty}] (${formatMathPretty(spec.vectorField.pExpr || '0')}·x' + ${formatMathPretty(spec.vectorField.qExpr || '0')}·y' + ${formatMathPretty(spec.vectorField.rExpr || '0')}·z') dt`,
         explanation:
-          'Se sustituye (x, y, z) por r(t) y se integra numéricamente con cuadratura de Gauss-Legendre de 80 nodos.',
+          'Al expresar todo en términos de t, la integral de línea se convierte en una integral definida 1D evaluada con 80 nodos Gauss-Legendre.',
+        visualCue: 'Cada subintervalo dt suma su aporte a lo largo de toda la curva.',
       },
       {
-        stepNumber: 4,
-        title: 'Resultado y longitud de arco',
+        stepNumber: 5,
+        title: 'Resultado final y longitud de arco',
         formula: `Valor ≈ ${formatNum(value)}${hint ? ` (${hint})` : ''}  ·  L ≈ ${formatNum(arcLength)} u`,
         explanation:
           spec.mode === 'vector' && isClosedCurve && Math.abs(value) < 1e-4
             ? 'La circulación sobre esta curva cerrada es nula, resultado compatible con un campo conservativo.'
             : 'Valor acumulado de la integral de línea y longitud geométrica total de la curva C.',
+        visualCue:
+          'Prueba cambiar los límites [a, b] o invertir signos en r(t) para ver cómo cambia el signo del trabajo.',
       },
     ];
 

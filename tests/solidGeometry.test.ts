@@ -5,6 +5,7 @@ import {
   buildSolidFromConstraints,
   buildSolidFromIntegralSpec,
   computeSlice,
+  generateSolidVolumeSteps,
 } from '../src/domains/SolidGeometry';
 
 describe('SolidGeometry', () => {
@@ -202,5 +203,41 @@ describe('SolidGeometry', () => {
       }
     }
     expect(validContourPts / totalContourPts).toBeGreaterThan(0.98);
+  });
+
+  it('generates 5 pedagogical volume steps for valid solids and 2 diagnostic steps when empty', () => {
+    const roof = parseConstraint('z <= 4 - x^2 - y^2', { id: 'roof', color: '#38BDF8' });
+    const floor = parseConstraint('z >= 0', { id: 'floor', color: '#34D399' });
+    const model = buildSolidFromConstraints([roof, floor], {
+      bounds: { minX: -2.4, maxX: 2.4, minY: -2.4, maxY: 2.4, minZ: 0, maxZ: 4.4 },
+      resolution: 20,
+    });
+
+    const steps = generateSolidVolumeSteps({
+      equations: [
+        { pretty: 'z ≤ 4 − x² − y²', enabled: true },
+        { pretty: 'z ≥ 0', enabled: true },
+      ],
+      firstOctant: false,
+      solidModel: model,
+      activeSource: 'equations',
+      volumeHint: '≈ 8π',
+    });
+
+    expect(steps).toHaveLength(5);
+    expect(steps[0].visualCue).toBeTruthy();
+    expect(steps[0].actionId).toBe('toggle_refs');
+    expect(steps[2].actionId).toBe('show_xy');
+    expect(steps[3].actionId).toBe('enable_slice');
+    expect(steps[4].formula).toContain('≈ 8π');
+
+    const emptySteps = generateSolidVolumeSteps({
+      equations: [{ pretty: 'z ≤ 0', enabled: true }],
+      firstOctant: false,
+      solidModel: { ...model, isEmpty: true, volumeEstimate: 0 },
+      activeSource: 'equations',
+    });
+    expect(emptySteps).toHaveLength(2);
+    expect(emptySteps[0].title).toContain('vacía');
   });
 });

@@ -29,7 +29,9 @@ describe('IntegralCalculus', () => {
     expect(res.isValid).toBe(true);
     expect(res.value).toBeCloseTo(8 * Math.PI, 3);
     expect(res.formattedExactHint).toBe('≈ 8π');
-    expect(res.steps.length).toBeGreaterThanOrEqual(4);
+    expect(res.steps).toHaveLength(5);
+    expect(res.steps[0].visualCue).toBeTruthy();
+    expect(res.steps[3].formula).toContain('A(θ)');
   });
 
   it('computes spherical ice-cream cone volume 8π(2 - √2)/3 accurately', () => {
