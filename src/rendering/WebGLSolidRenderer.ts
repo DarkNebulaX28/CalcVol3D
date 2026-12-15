@@ -25,32 +25,6 @@ const MESH_FRAGMENT_SHADER = `
   uniform vec3 uLightDir1;
   uniform vec3 uLightDir2;
   uniform float uAlpha;
-  uniform vec4 uClipPlane;
-  void main() {
-    if (uClipPlane.w > 0.5) {
-      if (dot(vWorldPos, uClipPlane.xyz) > 0.0) {
-        discard;
-      }
-      // Wait: uClipPlane encodes (nx, ny, nz, -value) when active? Let's pass uClipActive separately or encode carefully.
-    }
-    vec3 N = normalize(vNormal);
-    float d1 = abs(dot(N, normalize(uLightDir1)));
-    float d2 = abs(dot(N, normalize(uLightDir2)));
-    float lighting = 0.34 + 0.48 * d1 + 0.22 * d2;
-    vec3 litColor = clamp(vColor * lighting, 0.0, 1.0);
-    gl_FragColor = vec4(litColor, uAlpha);
-  }
-`;
-
-// Use explicit uClipEnabled uniform so clip plane offset d can be any real number
-const MESH_FRAGMENT_SHADER_CLEAN = `
-  precision mediump float;
-  varying vec3 vNormal;
-  varying vec3 vColor;
-  varying vec3 vWorldPos;
-  uniform vec3 uLightDir1;
-  uniform vec3 uLightDir2;
-  uniform float uAlpha;
   uniform float uClipEnabled;
   uniform vec4 uClipPlane;
   void main() {
@@ -159,8 +133,7 @@ export class WebGLSolidRenderer {
 
   constructor(gl: WebGLRenderingContext & { endFrameEXP?: () => void }) {
     this.gl = gl;
-    void MESH_FRAGMENT_SHADER;
-    this.meshProg = createProgram(gl, MESH_VERTEX_SHADER, MESH_FRAGMENT_SHADER_CLEAN);
+    this.meshProg = createProgram(gl, MESH_VERTEX_SHADER, MESH_FRAGMENT_SHADER);
     this.lineProg = createProgram(gl, LINE_VERTEX_SHADER, LINE_FRAGMENT_SHADER);
   }
 
@@ -379,14 +352,16 @@ export class WebGLSolidRenderer {
 
   render(state: RenderSceneState, width: number, height: number): Mat4 {
     const gl = this.gl;
-    gl.viewport(0, 0, width, height);
+    const fbW = gl.drawingBufferWidth || width;
+    const fbH = gl.drawingBufferHeight || height;
+    gl.viewport(0, 0, fbW, fbH);
     gl.clearColor(0.043, 0.063, 0.125, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
 
-    const mvp = this.computeMVP(state, width, height);
+    const mvp = this.computeMVP(state, fbW, fbH);
 
     // 1. Opaque guides
     gl.disable(gl.BLEND);
