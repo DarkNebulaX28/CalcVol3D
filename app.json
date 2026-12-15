@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "mobil",
-    "slug": "mobil",
+    "name": "CalcVol 3D",
+    "slug": "calcvol3d",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "mobil",
-    "userInterfaceStyle": "automatic",
+    "scheme": "calcvol3d",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
     },
@@ -21,7 +21,7 @@
     },
     "web": {
       "bundler": "metro",
-      "output": "server",
+      "output": "static",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
