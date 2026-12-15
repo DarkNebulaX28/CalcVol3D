@@ -3,26 +3,39 @@ import { Tabs } from 'expo-router';
 import React from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../../src/theme/tokens';
+import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const { isCompactLandscape, isTablet } = useResponsiveLayout();
 
   return (
     <Tabs
       screenOptions={{
-        headerStyle: { backgroundColor: COLORS.surface },
+        headerStyle: {
+          backgroundColor: COLORS.surface,
+          ...(isCompactLandscape ? { height: 48 } : {}),
+        },
         headerTintColor: COLORS.text,
-        headerTitleStyle: { fontWeight: '800', fontSize: 17 },
+        headerTitleStyle: {
+          fontWeight: '800',
+          fontSize: isCompactLandscape ? 15 : 17,
+        },
         tabBarStyle: {
           backgroundColor: COLORS.surface,
           borderTopColor: COLORS.border,
-          height: 58 + insets.bottom,
-          paddingBottom: Math.max(8, insets.bottom),
-          paddingTop: 6,
+          height: (isCompactLandscape ? 46 : 58) + insets.bottom,
+          paddingBottom: Math.max(isCompactLandscape ? 4 : 8, insets.bottom),
+          paddingTop: isCompactLandscape ? 3 : 6,
         },
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.textSubtle,
-        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700' },
+        tabBarLabelPosition: isCompactLandscape || isTablet ? 'beside-icon' : 'below-icon',
+        tabBarItemStyle: isTablet ? { maxWidth: 180 } : undefined,
+        tabBarLabelStyle: {
+          fontSize: isTablet ? 12 : 10.5,
+          fontWeight: '700',
+        },
       }}
     >
       <Tabs.Screen

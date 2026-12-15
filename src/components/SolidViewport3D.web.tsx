@@ -88,6 +88,7 @@ export function SolidViewport3D({
   sliceData = null,
   clipAtSlice = false,
   height = 270,
+  fillContainer = false,
   subtitle,
   isExpanded = false,
   onToggleExpand,
@@ -391,7 +392,7 @@ export function SolidViewport3D({
   const showEmptyLine = Boolean(!solidModel && lineOverlay?.isEmpty);
 
   return (
-    <View style={[styles.wrapper, { height }]} onLayout={handleLayout}>
+    <View style={[styles.wrapper, fillContainer ? styles.wrapperFill : { height }]} onLayout={handleLayout}>
       {glError ? (
         <View style={styles.fallback}>
           <Text style={styles.fallbackText}>{glError}</Text>
@@ -604,6 +605,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceInset,
     borderWidth: 1,
     borderColor: COLORS.border,
+  },
+  wrapperFill: {
+    flex: 1,
+    minHeight: 220,
   },
   glContainer: {
     flex: 1,

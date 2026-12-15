@@ -15,6 +15,7 @@ import { formatMathPretty } from '../../src/domains/MathParser';
 import { SOLID_EXERCISES_CATALOG, SolidExercise } from '../../src/domains/StudyExercises';
 import { useWorkspace } from '../../src/state/WorkspaceContext';
 import { CATEGORY_LABELS, COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
+import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
 
 type FilterType = 'all' | CoordinateSystem;
 
@@ -28,6 +29,7 @@ export default function LibraryScreen() {
   } = useWorkspace();
   const [filter, setFilter] = useState<FilterType>('all');
   const [search, setSearch] = useState('');
+  const { gridColumns, contentMaxWidth } = useResponsiveLayout();
 
   const filters: Array<{ key: FilterType; label: string }> = [
     { key: 'all', label: `Todos (${SOLID_EXERCISES_CATALOG.length})` },
@@ -52,7 +54,7 @@ export default function LibraryScreen() {
   const renderItem = ({ item }: { item: SolidExercise }) => {
     const isDone = completedExerciseIds.includes(item.id);
     return (
-      <View style={styles.card}>
+      <View style={[styles.card, gridColumns > 1 && styles.cardGrid]}>
         <View style={styles.cardHeader}>
           <Text style={styles.title}>{item.title}</Text>
           <View style={styles.badges}>
@@ -127,6 +129,7 @@ export default function LibraryScreen() {
 
   return (
     <View style={styles.screen}>
+      <View style={[styles.innerContainer, { maxWidth: contentMaxWidth }]}>
       <View style={styles.topControls}>
         <View style={styles.searchBox}>
           <Ionicons name="search-outline" size={17} color={COLORS.textMuted} />
@@ -165,9 +168,12 @@ export default function LibraryScreen() {
       </View>
 
       <FlatList
+        key={`lib-cols-${gridColumns}`}
         data={filtered}
+        numColumns={gridColumns}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
+        columnWrapperStyle={gridColumns > 1 ? styles.columnWrap : undefined}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
@@ -188,6 +194,7 @@ export default function LibraryScreen() {
           </View>
         }
       />
+      </View>
     </View>
   );
 }
@@ -196,6 +203,17 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: COLORS.bg,
+  },
+  innerContainer: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  columnWrap: {
+    gap: 12,
+  },
+  cardGrid: {
+    flex: 1,
   },
   topControls: {
     padding: 14,

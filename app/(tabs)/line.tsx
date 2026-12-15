@@ -24,6 +24,7 @@ import {
 } from '../../src/domains/MathParser';
 import { useWorkspace } from '../../src/state/WorkspaceContext';
 import { COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
+import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
 
 type LineFieldKey =
   | 'xExpr'
@@ -49,6 +50,7 @@ export default function LineIntegralsScreen() {
   const [useSystemKeyboard, setUseSystemKeyboard] = useState(false);
   const [viewportExpanded, setViewportExpanded] = useState(false);
   const [isInteracting3D, setIsInteracting3D] = useState(false);
+  const { isSplitView, isTablet } = useResponsiveLayout();
 
   const cursorMapRef = useRef<Partial<Record<LineFieldKey, number>>>({});
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
@@ -207,55 +209,131 @@ export default function LineIntegralsScreen() {
     );
   };
 
-  return (
-    <View style={styles.root}>
-      <ScrollView
-        ref={scrollRef}
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        scrollEnabled={!isInteracting3D}
-      >
-        {/* Fixed Top 3D Curve & Vector Field Viewport */}
-        <SolidViewport3D
-          lineOverlay={lineOverlay}
-          height={viewportExpanded ? 360 : 240}
-          subtitle={viewportSubtitle}
-          isExpanded={viewportExpanded}
-          onToggleExpand={() => setViewportExpanded((v) => !v)}
-          onInteractChange={setIsInteracting3D}
-        />
+  const legendNode = (
+    <View style={styles.legendRow}>
+      <View style={styles.legendChip}>
+        <View style={[styles.legendDot, { backgroundColor: '#38BDF8' }]} />
+        <Text style={styles.legendText}>Curva C</Text>
+      </View>
+      <View style={styles.legendChip}>
+        <View style={[styles.legendDot, { backgroundColor: '#FBBF24' }]} />
+        <Text style={styles.legendText}>Orientación r&apos;(t)</Text>
+      </View>
+      {lineIntegralSpec.mode === 'vector' ? (
+        <>
+          <View style={styles.legendChip}>
+            <View style={[styles.legendDot, { backgroundColor: '#34D399' }]} />
+            <Text style={styles.legendText}>+ Trabajo</Text>
+          </View>
+          <View style={styles.legendChip}>
+            <View style={[styles.legendDot, { backgroundColor: '#FB7185' }]} />
+            <Text style={styles.legendText}>− Trabajo</Text>
+          </View>
+        </>
+      ) : (
+        <View style={styles.legendChip}>
+          <View style={[styles.legendDot, { backgroundColor: 'rgba(56, 189, 248, 0.55)' }]} />
+          <Text style={styles.legendText}>Cortina: f(r(t))</Text>
+        </View>
+      )}
+    </View>
+  );
 
-        {/* Visual Legend */}
-        <View style={styles.legendRow}>
-          <View style={styles.legendChip}>
-            <View style={[styles.legendDot, { backgroundColor: '#38BDF8' }]} />
-            <Text style={styles.legendText}>Curva C</Text>
-          </View>
-          <View style={styles.legendChip}>
-            <View style={[styles.legendDot, { backgroundColor: '#FBBF24' }]} />
-            <Text style={styles.legendText}>Orientación r&apos;(t)</Text>
-          </View>
-          {lineIntegralSpec.mode === 'vector' ? (
-            <>
-              <View style={styles.legendChip}>
-                <View style={[styles.legendDot, { backgroundColor: '#34D399' }]} />
-                <Text style={styles.legendText}>+ Trabajo</Text>
-              </View>
-              <View style={styles.legendChip}>
-                <View style={[styles.legendDot, { backgroundColor: '#FB7185' }]} />
-                <Text style={styles.legendText}>− Trabajo</Text>
-              </View>
-            </>
-          ) : (
-            <View style={styles.legendChip}>
-              <View style={[styles.legendDot, { backgroundColor: 'rgba(56, 189, 248, 0.55)' }]} />
-              <Text style={styles.legendText}>Cortina: f(r(t))</Text>
+  const resultNode = result.isValid ? (
+    <View style={styles.resultCard}>
+      <View style={styles.resultTopRow}>
+        <Text style={styles.resultNotation}>
+          {lineIntegralSpec.mode === 'scalar'
+            ? result.isClosedCurve
+              ? '∮_C f(x,y,z) ds'
+              : '∫_C f(x,y,z) ds'
+            : result.isClosedCurve
+              ? '∮_C F · dr'
+              : '∫_C F · dr'}
+        </Text>
+        <View style={styles.resultBadges}>
+          {result.isClosedCurve && (
+            <View style={styles.closedBadge}>
+              <Text style={styles.closedBadgeText}>Curva cerrada</Text>
             </View>
           )}
+          <View style={styles.arcBadge}>
+            <Text style={styles.arcBadgeText}>
+              L ≈ {result.arcLength.toFixed(4)}
+            </Text>
+          </View>
         </View>
+      </View>
 
-        {/* Classic Presets Strip */}
+      <View style={styles.resultValueRow}>
+        <Text style={styles.resultValue}>
+          ≈ {result.value.toFixed(5)}
+        </Text>
+        {result.formattedExactHint && (
+          <View style={styles.exactPill}>
+            <Text style={styles.exactText}>
+              {result.formattedExactHint}
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {lineIntegralSpec.mode === 'vector' &&
+        result.isClosedCurve &&
+        Math.abs(result.value) < 1e-4 && (
+          <View style={styles.conservativeNote}>
+            <Ionicons name="checkmark-circle" size={15} color={COLORS.success} />
+            <Text style={styles.conservativeText}>
+              Circulación nula — compatible con campo conservativo
+            </Text>
+          </View>
+        )}
+    </View>
+  ) : (
+    <View style={styles.errorCard}>
+      <Ionicons name="alert-circle" size={18} color={COLORS.dangerText} />
+      <Text style={styles.errorText}>{result.error}</Text>
+    </View>
+  );
+
+  return (
+    <View style={[styles.root, isSplitView && styles.rootSplit]}>
+      {isSplitView && (
+        <View style={[styles.leftSplitPane, isTablet && { flex: 1.18 }]}>
+          <SolidViewport3D
+            lineOverlay={lineOverlay}
+            fillContainer={true}
+            subtitle={viewportSubtitle}
+            onInteractChange={setIsInteracting3D}
+          />
+          {legendNode}
+          {resultNode}
+        </View>
+      )}
+
+      <View style={isSplitView ? styles.rightSplitPane : styles.stackedPane}>
+        <ScrollView
+          ref={scrollRef}
+          style={styles.scroll}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          scrollEnabled={!isInteracting3D}
+        >
+          {!isSplitView && (
+            <>
+              <SolidViewport3D
+                lineOverlay={lineOverlay}
+                height={viewportExpanded ? 360 : 240}
+                subtitle={viewportSubtitle}
+                isExpanded={viewportExpanded}
+                onToggleExpand={() => setViewportExpanded((v) => !v)}
+                onInteractChange={setIsInteracting3D}
+              />
+              {legendNode}
+            </>
+          )}
+
+          {/* Classic Presets Strip */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -322,62 +400,7 @@ export default function LineIntegralsScreen() {
         </View>
 
         {/* Live Result Card */}
-        {result.isValid ? (
-          <View style={styles.resultCard}>
-            <View style={styles.resultTopRow}>
-              <Text style={styles.resultNotation}>
-                {lineIntegralSpec.mode === 'scalar'
-                  ? result.isClosedCurve
-                    ? '∮_C f(x,y,z) ds'
-                    : '∫_C f(x,y,z) ds'
-                  : result.isClosedCurve
-                    ? '∮_C F · dr'
-                    : '∫_C F · dr'}
-              </Text>
-              <View style={styles.resultBadges}>
-                {result.isClosedCurve && (
-                  <View style={styles.closedBadge}>
-                    <Text style={styles.closedBadgeText}>Curva cerrada</Text>
-                  </View>
-                )}
-                <View style={styles.arcBadge}>
-                  <Text style={styles.arcBadgeText}>
-                    L ≈ {result.arcLength.toFixed(4)}
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.resultValueRow}>
-              <Text style={styles.resultValue}>
-                ≈ {result.value.toFixed(5)}
-              </Text>
-              {result.formattedExactHint && (
-                <View style={styles.exactPill}>
-                  <Text style={styles.exactText}>
-                    {result.formattedExactHint}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {lineIntegralSpec.mode === 'vector' &&
-              result.isClosedCurve &&
-              Math.abs(result.value) < 1e-4 && (
-                <View style={styles.conservativeNote}>
-                  <Ionicons name="checkmark-circle" size={15} color={COLORS.success} />
-                  <Text style={styles.conservativeText}>
-                    Circulación nula — compatible con campo conservativo
-                  </Text>
-                </View>
-              )}
-          </View>
-        ) : (
-          <View style={styles.errorCard}>
-            <Ionicons name="alert-circle" size={18} color={COLORS.dangerText} />
-            <Text style={styles.errorText}>{result.error}</Text>
-          </View>
-        )}
+        {!isSplitView && resultNode}
 
         {/* Curve Parameterization Card */}
         <View style={styles.card}>
@@ -476,6 +499,7 @@ export default function LineIntegralsScreen() {
         useSystemKeyboard={useSystemKeyboard}
         onToggleSystemKeyboard={() => setUseSystemKeyboard((v) => !v)}
       />
+      </View>
     </View>
   );
 }
@@ -484,6 +508,22 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.bg,
+  },
+  rootSplit: {
+    flexDirection: 'row',
+  },
+  leftSplitPane: {
+    flex: 1,
+    padding: 12,
+    gap: 10,
+  },
+  stackedPane: {
+    flex: 1,
+  },
+  rightSplitPane: {
+    flex: 1,
+    borderLeftWidth: 1,
+    borderLeftColor: COLORS.border,
   },
   scroll: {
     flex: 1,

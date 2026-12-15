@@ -39,6 +39,7 @@ import {
 } from '../../src/domains/StudyExercises';
 import { useWorkspace } from '../../src/state/WorkspaceContext';
 import { CATEGORY_LABELS, COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
+import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
 
 function makeBlankSpec(
   sys: CoordinateSystem,
@@ -90,6 +91,7 @@ export default function PracticeScreen() {
   const [showXY, setShowXY] = useState(false);
   const [isInteracting3D, setIsInteracting3D] = useState(false);
   const [feedback, setFeedback] = useState<VerificationFeedback | null>(null);
+  const { isSplitView, isTablet } = useResponsiveLayout();
 
   const cursorMapRef = useRef<Partial<Record<FormulaFieldKey, number>>>({});
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
@@ -285,8 +287,56 @@ export default function PracticeScreen() {
     </View>
   );
 
+  const promptCardNode = (
+    <View style={styles.card}>
+      <Text style={styles.prompt}>{exercise.prompt}</Text>
+      <View style={styles.eqRow}>
+        {exercise.equations.map((eq, i) => (
+          <View key={i} style={styles.eqPill}>
+            <View style={[styles.dot, { backgroundColor: eq.color }]} />
+            <Text style={styles.eqText}>{formatMathPretty(eq.expr)}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, isSplitView && styles.screenSplit]}>
+      {isSplitView && (
+        <View style={[styles.leftSplitPane, isTablet && { flex: 1.15 }]}>
+          {promptCardNode}
+          <View style={styles.splitViewportWrap}>
+            <SolidViewport3D
+              solidModel={exerciseSolid}
+              showXY={showXY}
+              fillContainer={true}
+              subtitle={`Sugerido: ${CATEGORY_LABELS[exercise.category]}`}
+              onInteractChange={(interacting) => {
+                setIsInteracting3D(interacting);
+                if (interacting) setKeyboardVisible(false);
+              }}
+            />
+          </View>
+          <View style={styles.helperRow}>
+            <TouchableOpacity
+              style={[styles.helperBtn, showXY && styles.helperBtnActive]}
+              onPress={() => setShowXY((p) => !p)}
+            >
+              <Ionicons
+                name="layers-outline"
+                size={15}
+                color={showXY ? '#FFFFFF' : COLORS.primary}
+              />
+              <Text style={[styles.helperBtnText, showXY && { color: '#FFFFFF' }]}>
+                {showXY ? 'Ocultar sombra XY' : 'Sombra XY'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      <View style={isSplitView ? styles.rightSplitPane : styles.stackedPane}>
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
@@ -359,44 +409,39 @@ export default function PracticeScreen() {
           </View>
         </View>
 
-        {/* Prompt */}
-        <View style={styles.card}>
-          <Text style={styles.prompt}>{exercise.prompt}</Text>
-          <View style={styles.eqRow}>
-            {exercise.equations.map((eq, i) => (
-              <View key={i} style={styles.eqPill}>
-                <View style={[styles.dot, { backgroundColor: eq.color }]} />
-                <Text style={styles.eqText}>{formatMathPretty(eq.expr)}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        <SolidViewport3D
-          solidModel={exerciseSolid}
-          showXY={showXY}
-          height={225}
-          subtitle={`Sugerido: ${CATEGORY_LABELS[exercise.category]}`}
-          onInteractChange={(interacting) => {
-            setIsInteracting3D(interacting);
-            if (interacting) setKeyboardVisible(false);
-          }}
-        />
+        {/* Prompt & 3D Viewport in Portrait */}
+        {!isSplitView && (
+          <>
+            {promptCardNode}
+            <SolidViewport3D
+              solidModel={exerciseSolid}
+              showXY={showXY}
+              height={225}
+              subtitle={`Sugerido: ${CATEGORY_LABELS[exercise.category]}`}
+              onInteractChange={(interacting) => {
+                setIsInteracting3D(interacting);
+                if (interacting) setKeyboardVisible(false);
+              }}
+            />
+          </>
+        )}
 
         <View style={styles.helperRow}>
-          <TouchableOpacity
-            style={[styles.helperBtn, showXY && styles.helperBtnActive]}
-            onPress={() => setShowXY((p) => !p)}
-          >
-            <Ionicons
-              name="layers-outline"
-              size={15}
-              color={showXY ? '#FFFFFF' : COLORS.primary}
-            />
-            <Text style={[styles.helperBtnText, showXY && { color: '#FFFFFF' }]}>
-              Sombra XY
-            </Text>
-          </TouchableOpacity>
+          {!isSplitView && (
+            <TouchableOpacity
+              style={[styles.helperBtn, showXY && styles.helperBtnActive]}
+              onPress={() => setShowXY((p) => !p)}
+            >
+              <Ionicons
+                name="layers-outline"
+                size={15}
+                color={showXY ? '#FFFFFF' : COLORS.primary}
+              />
+              <Text style={[styles.helperBtnText, showXY && { color: '#FFFFFF' }]}>
+                Sombra XY
+              </Text>
+            </TouchableOpacity>
+          )}
 
           <TouchableOpacity
             style={styles.helperBtn}
@@ -600,6 +645,7 @@ export default function PracticeScreen() {
         useSystemKeyboard={useSystemKeyboard}
         onToggleSystemKeyboard={() => setUseSystemKeyboard((p) => !p)}
       />
+      </View>
 
       {/* Exercise Picker Modal */}
       <Modal
@@ -657,6 +703,26 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: COLORS.bg,
+  },
+  screenSplit: {
+    flexDirection: 'row',
+  },
+  leftSplitPane: {
+    flex: 1,
+    padding: 12,
+    gap: 8,
+  },
+  splitViewportWrap: {
+    flex: 1,
+    minHeight: 200,
+  },
+  stackedPane: {
+    flex: 1,
+  },
+  rightSplitPane: {
+    flex: 1,
+    borderLeftWidth: 1,
+    borderLeftColor: COLORS.border,
   },
   scroll: {
     flex: 1,

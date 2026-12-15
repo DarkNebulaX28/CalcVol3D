@@ -3,7 +3,7 @@
     "name": "CalcVol 3D",
     "slug": "calcvol3d",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "calcvol3d",
     "userInterfaceStyle": "dark",
@@ -31,7 +31,7 @@
         {
           "image": "./assets/images/splash-icon.png",
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#080D1A"
         }
       ]
     ],

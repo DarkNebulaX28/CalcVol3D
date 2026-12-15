@@ -33,6 +33,7 @@ import {
 import { buildSolidFromIntegralSpec } from '../../src/domains/SolidGeometry';
 import { useWorkspace } from '../../src/state/WorkspaceContext';
 import { COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
+import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
 
 const ORDERS_BY_MODE: Record<
   IntegralDimension,
@@ -74,6 +75,7 @@ export default function IntegralsScreen() {
   const [useSystemKeyboard, setUseSystemKeyboard] = useState(false);
   const [showPreview3D, setShowPreview3D] = useState(true);
   const [isInteracting3D, setIsInteracting3D] = useState(false);
+  const { isSplitView, isTablet } = useResponsiveLayout();
 
   const cursorMapRef = useRef<Partial<Record<FormulaFieldKey, number>>>({});
 
@@ -284,23 +286,20 @@ export default function IntegralsScreen() {
     </View>
   );
 
-  return (
-    <View style={styles.screen}>
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        scrollEnabled={!isInteracting3D}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* Interactive Formula & Result right at top */}
-        <IntegralFormulaCard
-          spec={integralSpec}
-          result={result}
-          activeField={focusedField}
-          onSelectField={handleFocusField}
-        />
+  const formulaNode = (
+    <IntegralFormulaCard
+      spec={integralSpec}
+      result={result}
+      activeField={focusedField}
+      onSelectField={handleFocusField}
+    />
+  );
 
-        {/* Mode & System Selectors */}
+  const controlsContent = (
+    <>
+      {!isSplitView && formulaNode}
+
+      {/* Mode & System Selectors */}
         <View style={styles.card}>
           <View style={styles.row}>
             {(['double', 'triple'] as IntegralDimension[]).map((dim) => (
@@ -476,7 +475,7 @@ export default function IntegralsScreen() {
           </TactilePressable>
         </View>
 
-        {showPreview3D && previewSolid && (
+        {!isSplitView && showPreview3D && previewSolid && (
           <View style={{ marginBottom: 12 }}>
             <SolidViewport3D
               solidModel={previewSolid}
@@ -502,21 +501,54 @@ export default function IntegralsScreen() {
             }
           }}
         />
-      </ScrollView>
+    </>
+  );
 
-      <GeoGebraMathKeyboard
-        visible={keyboardVisible}
-        mode="integral"
-        coordSystem={integralSpec.coordinateSystem}
-        onInsert={handleKeypadInsert}
-        onBackspace={handleKeypadBackspace}
-        onClear={handleKeypadClear}
-        onMoveCursor={handleMoveCursor}
-        onSubmit={handleKeypadSubmit}
-        onHide={() => setKeyboardVisible(false)}
-        useSystemKeyboard={useSystemKeyboard}
-        onToggleSystemKeyboard={() => setUseSystemKeyboard((p) => !p)}
-      />
+  return (
+    <View style={[styles.screen, isSplitView && styles.screenSplit]}>
+      {isSplitView && (
+        <View style={[styles.leftSplitPane, isTablet && { flex: 1.15 }]}>
+          {showPreview3D && previewSolid && (
+            <View style={styles.splitViewportWrap}>
+              <SolidViewport3D
+                solidModel={previewSolid}
+                fillContainer={true}
+                subtitle="Sólido desde tus límites"
+                onInteractChange={(interacting) => {
+                  setIsInteracting3D(interacting);
+                  if (interacting) setKeyboardVisible(false);
+                }}
+              />
+            </View>
+          )}
+          {formulaNode}
+        </View>
+      )}
+
+      <View style={isSplitView ? styles.rightSplitPane : styles.stackedPane}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.content}
+          scrollEnabled={!isInteracting3D}
+          keyboardShouldPersistTaps="handled"
+        >
+          {controlsContent}
+        </ScrollView>
+
+        <GeoGebraMathKeyboard
+          visible={keyboardVisible}
+          mode="integral"
+          coordSystem={integralSpec.coordinateSystem}
+          onInsert={handleKeypadInsert}
+          onBackspace={handleKeypadBackspace}
+          onClear={handleKeypadClear}
+          onMoveCursor={handleMoveCursor}
+          onSubmit={handleKeypadSubmit}
+          onHide={() => setKeyboardVisible(false)}
+          useSystemKeyboard={useSystemKeyboard}
+          onToggleSystemKeyboard={() => setUseSystemKeyboard((p) => !p)}
+        />
+      </View>
     </View>
   );
 }
@@ -525,6 +557,26 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: COLORS.bg,
+  },
+  screenSplit: {
+    flexDirection: 'row',
+  },
+  leftSplitPane: {
+    flex: 1,
+    padding: 12,
+    gap: 10,
+  },
+  splitViewportWrap: {
+    flex: 1,
+    minHeight: 200,
+  },
+  stackedPane: {
+    flex: 1,
+  },
+  rightSplitPane: {
+    flex: 1,
+    borderLeftWidth: 1,
+    borderLeftColor: COLORS.border,
   },
   scroll: {
     flex: 1,

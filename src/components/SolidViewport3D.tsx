@@ -35,6 +35,7 @@ export interface SolidViewport3DProps {
   sliceData?: SliceData | null;
   clipAtSlice?: boolean;
   height?: number;
+  fillContainer?: boolean;
   subtitle?: string;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
@@ -100,6 +101,7 @@ export function SolidViewport3D({
   sliceData = null,
   clipAtSlice = false,
   height = 270,
+  fillContainer = false,
   subtitle,
   isExpanded = false,
   onToggleExpand,
@@ -292,7 +294,7 @@ export function SolidViewport3D({
   const showEmptyLine = Boolean(!solidModel && lineOverlay?.isEmpty);
 
   return (
-    <View style={[styles.wrapper, { height }]}>
+    <View style={[styles.wrapper, fillContainer ? styles.wrapperFill : { height }]}>
       <RNWebView
         ref={webviewRef}
         originWhitelist={['*']}
@@ -445,6 +447,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceInset,
     borderWidth: 1,
     borderColor: COLORS.border,
+  },
+  wrapperFill: {
+    flex: 1,
+    minHeight: 220,
   },
   webview: {
     flex: 1,

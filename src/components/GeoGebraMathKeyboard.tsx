@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { CoordinateSystem } from '../domains/IntegralCalculus';
 import { COLORS, MATH_FONT, RADII } from '../theme/tokens';
+import { useResponsiveLayout } from '../theme/useResponsiveLayout';
 
 type KeyboardTab = '123' | 'fx' | 'greek';
 
@@ -49,6 +50,7 @@ export function GeoGebraMathKeyboard({
 }: GeoGebraMathKeyboardProps) {
   const [tab, setTab] = useState<KeyboardTab>('123');
   const [mounted, setMounted] = useState(visible);
+  const { isCompactLandscape, keyboardMaxWidth } = useResponsiveLayout();
 
   const slideY = useRef(new Animated.Value(visible ? 0 : 280)).current;
   const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
@@ -292,12 +294,19 @@ export function GeoGebraMathKeyboard({
     <Animated.View
       style={[
         styles.dock,
+        isCompactLandscape && styles.dockCompact,
         {
           opacity,
           transform: [{ translateY: slideY }],
         },
       ]}
     >
+      <View
+        style={[
+          styles.innerWrap,
+          keyboardMaxWidth ? { maxWidth: keyboardMaxWidth } : undefined,
+        ]}
+      >
       {/* Top toolbar */}
       <View style={styles.toolbar}>
         <View style={styles.tabs}>
@@ -365,7 +374,11 @@ export function GeoGebraMathKeyboard({
                 {row.map((k) => (
                   <TouchableOpacity
                     key={k.label}
-                    style={[styles.keyBase, renderKeyStyle(k.variant)]}
+                    style={[
+                      styles.keyBase,
+                      isCompactLandscape && styles.keyBaseCompact,
+                      renderKeyStyle(k.variant),
+                    ]}
                     activeOpacity={0.7}
                     onPress={() => handleKeyPress(k)}
                   >
@@ -393,7 +406,11 @@ export function GeoGebraMathKeyboard({
                     return (
                       <TouchableOpacity
                         key={item.action}
-                        style={[styles.keyBase, styles.keyOp]}
+                        style={[
+                          styles.keyBase,
+                          isCompactLandscape && styles.keyBaseCompact,
+                          styles.keyOp,
+                        ]}
                         activeOpacity={0.7}
                         onPress={onBackspace}
                       >
@@ -404,7 +421,11 @@ export function GeoGebraMathKeyboard({
                   return (
                     <TouchableOpacity
                       key={item.label}
-                      style={[styles.keyBase, renderKeyStyle(item.variant)]}
+                      style={[
+                        styles.keyBase,
+                        isCompactLandscape && styles.keyBaseCompact,
+                        renderKeyStyle(item.variant),
+                      ]}
                       activeOpacity={0.7}
                       onPress={() => handleKeyPress(item)}
                     >
@@ -417,7 +438,7 @@ export function GeoGebraMathKeyboard({
           </View>
 
           <TouchableOpacity
-            style={styles.enterCol}
+            style={[styles.enterCol, isCompactLandscape && styles.enterColCompact]}
             activeOpacity={0.75}
             onPress={onSubmit}
             accessibilityLabel="Confirmar entrada"
@@ -432,7 +453,11 @@ export function GeoGebraMathKeyboard({
               {row.map((k) => (
                 <TouchableOpacity
                   key={k.label}
-                  style={[styles.keyBase, renderKeyStyle(k.variant)]}
+                  style={[
+                    styles.keyBase,
+                    isCompactLandscape && styles.keyBaseCompact,
+                    renderKeyStyle(k.variant),
+                  ]}
                   activeOpacity={0.7}
                   onPress={() => handleKeyPress(k)}
                 >
@@ -453,6 +478,7 @@ export function GeoGebraMathKeyboard({
           ))}
         </View>
       )}
+      </View>
     </Animated.View>
   );
 }
@@ -465,6 +491,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingTop: 6,
     paddingBottom: 8,
+  },
+  dockCompact: {
+    paddingTop: 4,
+    paddingBottom: 4,
+  },
+  innerWrap: {
+    width: '100%',
+    alignSelf: 'center',
+  },
+  keyBaseCompact: {
+    minHeight: 34,
+  },
+  enterColCompact: {
+    minHeight: 34,
   },
   toolbar: {
     flexDirection: 'row',

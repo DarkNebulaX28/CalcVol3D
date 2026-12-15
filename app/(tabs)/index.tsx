@@ -26,6 +26,7 @@ import {
 import { SOLID_EXERCISES_CATALOG } from '../../src/domains/StudyExercises';
 import { MeshQuality, SideMode, useWorkspace } from '../../src/state/WorkspaceContext';
 import { COLORS, RADII } from '../../src/theme/tokens';
+import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
 
 type StudioTab = 'algebra' | 'slices' | 'steps' | 'settings';
 
@@ -74,6 +75,7 @@ export default function SolidStudioScreen() {
   const [studioTab, setStudioTab] = useState<StudioTab>('algebra');
   const [isExpanded3D, setIsExpanded3D] = useState(false);
   const [isInteracting3D, setIsInteracting3D] = useState(false);
+  const { isSplitView, isTablet } = useResponsiveLayout();
 
   // Keep focusedId synchronized if equations are deleted or replaced externally
   useEffect(() => {
@@ -242,9 +244,14 @@ export default function SolidStudioScreen() {
   const viewportHeight = isExpanded3D ? 385 : keyboardVisible ? 200 : 260;
 
   return (
-    <View style={styles.screen}>
-      {/* Fixed Top Header + 3D Canvas (Always visible like GeoGebra 3D) */}
-      <View style={styles.topSection}>
+    <View style={[styles.screen, isSplitView && styles.screenSplit]}>
+      {/* Fixed Top Header + 3D Canvas (Left Pane in Split View) */}
+      <View
+        style={[
+          styles.topSection,
+          isSplitView && { flex: isTablet ? 1.25 : 1.05, paddingBottom: 10 },
+        ]}
+      >
         <View style={styles.headerStrip}>
           <View style={styles.headerLeft}>
             <Text style={styles.activeTitle} numberOfLines={1}>
@@ -310,11 +317,16 @@ export default function SolidStudioScreen() {
           sliceData={sliceData}
           clipAtSlice={viewOptions.clipAtSlice}
           height={viewportHeight}
+          fillContainer={isSplitView}
           isExpanded={isExpanded3D}
-          onToggleExpand={() => {
-            setIsExpanded3D((p) => !p);
-            setKeyboardVisible(false);
-          }}
+          onToggleExpand={
+            isSplitView
+              ? undefined
+              : () => {
+                  setIsExpanded3D((p) => !p);
+                  setKeyboardVisible(false);
+                }
+          }
           onInteractChange={(interacting) => {
             setIsInteracting3D(interacting);
             if (interacting && keyboardVisible) {
@@ -324,6 +336,8 @@ export default function SolidStudioScreen() {
         />
       </View>
 
+      {/* Right Pane in Split View / Bottom Section in Portrait */}
+      <View style={isSplitView ? styles.rightSplitPane : styles.stackedRightPane}>
       {/* Segmented internal tabs */}
       <View style={styles.tabBarWrap}>
         <View style={styles.tabBar}>
@@ -699,6 +713,7 @@ export default function SolidStudioScreen() {
         useSystemKeyboard={useSystemKeyboard}
         onToggleSystemKeyboard={() => setUseSystemKeyboard((p) => !p)}
       />
+      </View>
     </View>
   );
 }
@@ -707,6 +722,17 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: COLORS.bg,
+  },
+  screenSplit: {
+    flexDirection: 'row',
+  },
+  stackedRightPane: {
+    flex: 1,
+  },
+  rightSplitPane: {
+    flex: 1,
+    borderLeftWidth: 1,
+    borderLeftColor: COLORS.border,
   },
   topSection: {
     paddingHorizontal: 12,
