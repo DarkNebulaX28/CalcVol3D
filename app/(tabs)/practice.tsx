@@ -73,6 +73,7 @@ export default function PracticeScreen() {
   const [focusedField, setFocusedField] = useState<FieldKey>('outerMin');
   const [hintLevel, setHintLevel] = useState(0);
   const [showXY, setShowXY] = useState(false);
+  const [isInteracting3D, setIsInteracting3D] = useState(false);
   const [feedback, setFeedback] = useState<VerificationFeedback | null>(null);
 
   useEffect(() => {
@@ -120,6 +121,38 @@ export default function PracticeScreen() {
     updateField(focusedField, `${cur}${token}`);
   };
 
+  const handleBackspace = () => {
+    const cur =
+      focusedField === 'integrand'
+        ? studentSpec.integrand
+        : studentSpec.limits[focusedField] ?? '';
+    if (cur.length > 0) {
+      updateField(focusedField, cur.slice(0, -1));
+    }
+  };
+
+  const handleClear = () => {
+    updateField(focusedField, '');
+  };
+
+  const switchPracticeSystem = (sys: CoordinateSystem) => {
+    const effectiveSys =
+      exercise.dimension === 'double' && sys === 'spherical' ? 'cylindrical' : sys;
+    const defaultOrder: IntegralOrder =
+      effectiveSys === exercise.solutionIntegral.coordinateSystem
+        ? exercise.solutionIntegral.order
+        : exercise.dimension === 'double'
+          ? effectiveSys === 'cylindrical'
+            ? 'dr_dtheta'
+            : 'dy_dx'
+          : effectiveSys === 'cylindrical'
+            ? 'dz_dr_dtheta'
+            : effectiveSys === 'spherical'
+              ? 'drho_dphi_dtheta'
+              : 'dz_dy_dx';
+    setStudentSpec(makeBlankSpec(effectiveSys, exercise.dimension, defaultOrder));
+  };
+
   const handleVerify = () => {
     const res = verifyStudentIntegral(exercise, studentSpec);
     setFeedback(res);
@@ -134,7 +167,12 @@ export default function PracticeScreen() {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      scrollEnabled={!isInteracting3D}
+      keyboardShouldPersistTaps="handled"
+    >
       {/* Progress bar */}
       <View style={styles.progressCard}>
         <View style={styles.progressHeader}>
@@ -196,6 +234,7 @@ export default function PracticeScreen() {
         showXY={showXY}
         height={235}
         subtitle={`Sistema sugerido: ${exercise.category}`}
+        onInteractChange={setIsInteracting3D}
       />
 
       <View style={styles.helperRow}>
@@ -235,6 +274,39 @@ export default function PracticeScreen() {
         <Text style={styles.formTitle}>
           Plantea tu integral ({studentSpec.order.replaceAll('_', ' ')})
         </Text>
+        <View style={styles.sysRow}>
+          <TouchableOpacity
+            style={[
+              styles.sysChip,
+              studentSpec.coordinateSystem === 'cartesian' && styles.sysChipActive,
+            ]}
+            onPress={() => switchPracticeSystem('cartesian')}
+          >
+            <Text style={styles.sysChipText}>Cartesianas</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.sysChip,
+              studentSpec.coordinateSystem === 'cylindrical' && styles.sysChipActive,
+            ]}
+            onPress={() => switchPracticeSystem('cylindrical')}
+          >
+            <Text style={styles.sysChipText}>
+              {exercise.dimension === 'double' ? 'Polares' : 'Cilíndricas'}
+            </Text>
+          </TouchableOpacity>
+          {exercise.dimension === 'triple' && (
+            <TouchableOpacity
+              style={[
+                styles.sysChip,
+                studentSpec.coordinateSystem === 'spherical' && styles.sysChipActive,
+              ]}
+              onPress={() => switchPracticeSystem('spherical')}
+            >
+              <Text style={styles.sysChipText}>Esféricas</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
         <View style={styles.limitRow}>
           <Text style={styles.varTag}>Externo ({studentSpec.limits.outerVar})</Text>
@@ -321,7 +393,11 @@ export default function PracticeScreen() {
         </View>
       </View>
 
-      <MathKeypad onInsert={handleInsert} />
+      <MathKeypad
+        onInsert={handleInsert}
+        onBackspace={handleBackspace}
+        onClear={handleClear}
+      />
 
       <TouchableOpacity style={styles.verifyBtn} onPress={handleVerify}>
         <Text style={styles.verifyBtnText}>Verificar mis límites</Text>
@@ -503,6 +579,29 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     marginBottom: 6,
+  },
+  sysRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginBottom: 6,
+  },
+  sysChip: {
+    flex: 1,
+    backgroundColor: '#1E293B',
+    borderRadius: 8,
+    paddingVertical: 6,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  sysChipActive: {
+    backgroundColor: '#0284C7',
+    borderColor: '#38BDF8',
+  },
+  sysChipText: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '700',
   },
   limitRow: {
     flexDirection: 'row',

@@ -69,6 +69,7 @@ export default function IntegralsScreen() {
   const { integralSpec, setIntegralSpec, viewCurrentIntegralIn3D } = useWorkspace();
   const [focusedField, setFocusedField] = useState<FieldKey>('innerMax');
   const [showPreview3D, setShowPreview3D] = useState(false);
+  const [isInteracting3D, setIsInteracting3D] = useState(false);
 
   const result = useMemo(() => evaluateIntegral(integralSpec), [integralSpec]);
 
@@ -170,11 +171,30 @@ export default function IntegralsScreen() {
     updateLimit(focusedField, `${current}${token}`);
   };
 
+  const handleKeypadBackspace = () => {
+    const current =
+      focusedField === 'integrand'
+        ? integralSpec.integrand
+        : integralSpec.limits[focusedField] ?? '';
+    if (current.length > 0) {
+      updateLimit(focusedField, current.slice(0, -1));
+    }
+  };
+
+  const handleKeypadClear = () => {
+    updateLimit(focusedField, '');
+  };
+
   const availableOrders =
     ORDERS_BY_MODE[integralSpec.dimension][integralSpec.coordinateSystem];
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={styles.content}
+      scrollEnabled={!isInteracting3D}
+      keyboardShouldPersistTaps="handled"
+    >
       {/* Dimension & System selectors */}
       <View style={styles.card}>
         <Text style={styles.label}>Tipo de integral</Text>
@@ -364,7 +384,12 @@ export default function IntegralsScreen() {
         </View>
       </View>
 
-      <MathKeypad onInsert={handleKeypadInsert} title="Insertar en campo activo" />
+      <MathKeypad
+        onInsert={handleKeypadInsert}
+        onBackspace={handleKeypadBackspace}
+        onClear={handleKeypadClear}
+        title="Insertar en campo activo"
+      />
 
       <IntegralFormulaCard spec={integralSpec} result={result} />
 
@@ -391,8 +416,9 @@ export default function IntegralsScreen() {
       {showPreview3D && previewSolid && (
         <SolidViewport3D
           solidModel={previewSolid}
-          height={230}
+          height={235}
           subtitle="Sólido generado desde tus límites"
+          onInteractChange={setIsInteracting3D}
         />
       )}
 

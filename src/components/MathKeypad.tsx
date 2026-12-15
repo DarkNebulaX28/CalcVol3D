@@ -21,18 +21,39 @@ const KEYS: Array<{ label: string; insert: string }> = [
   { label: '(', insert: '(' },
   { label: ')', insert: ')' },
   { label: '+', insert: ' + ' },
-  { label: '-', insert: ' - ' },
+  { label: '−', insert: ' - ' },
 ];
 
 interface MathKeypadProps {
   onInsert: (token: string) => void;
+  onBackspace?: () => void;
+  onClear?: () => void;
   title?: string;
 }
 
-export function MathKeypad({ onInsert, title = 'Teclado matemático' }: MathKeypadProps) {
+export function MathKeypad({
+  onInsert,
+  onBackspace,
+  onClear,
+  title = 'Teclado matemático',
+}: MathKeypadProps) {
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>{title}</Text>
+      <View style={styles.headerRow}>
+        <Text style={styles.title}>{title}</Text>
+        <View style={styles.utilRow}>
+          {onBackspace && (
+            <TouchableOpacity style={styles.utilBtn} onPress={onBackspace}>
+              <Text style={styles.utilText}>⌫</Text>
+            </TouchableOpacity>
+          )}
+          {onClear && (
+            <TouchableOpacity style={styles.utilBtn} onPress={onClear}>
+              <Text style={styles.utilText}>Limpiar</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -64,13 +85,35 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     marginBottom: 10,
   },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
   title: {
     color: '#94A3B8',
     fontSize: 11,
-    fontWeight: '600',
-    marginBottom: 6,
+    fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.5,
+  },
+  utilRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  utilBtn: {
+    backgroundColor: '#1E293B',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  utilText: {
+    color: '#CBD5E1',
+    fontSize: 11,
+    fontWeight: '700',
   },
   row: {
     flexDirection: 'row',

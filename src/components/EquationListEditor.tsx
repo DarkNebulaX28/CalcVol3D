@@ -33,6 +33,13 @@ const TEMPLATES = [
   { label: '+ Plano', expr: 'x + y + z <= 3' },
 ];
 
+function cycleRelationOp(expr: string): string {
+  if (expr.includes('<=')) return expr.replace('<=', '>=');
+  if (expr.includes('>=')) return expr.replace('>=', '<=');
+  if (expr.includes('=')) return expr.replace('=', '<=');
+  return `${expr} <= 0`;
+}
+
 export function EquationListEditor({
   parsedEquations,
   focusedId,
@@ -45,7 +52,7 @@ export function EquationListEditor({
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.sectionTitle}>Ecuaciones / Desigualdades del sólido</Text>
+        <Text style={styles.sectionTitle}>Ecuaciones / Desigualdades</Text>
         <TouchableOpacity style={styles.addBtn} onPress={() => onAdd('z >= 0')}>
           <Text style={styles.addBtnText}>+ Añadir</Text>
         </TouchableOpacity>
@@ -67,8 +74,9 @@ export function EquationListEditor({
         ))}
       </ScrollView>
 
-      {parsedEquations.map(({ item, error }) => {
+      {parsedEquations.map(({ item, parsed, error }) => {
         const isFocused = focusedId === item.id;
+        const relLabel = parsed?.op === '>=' ? '≥' : parsed?.op === '<=' ? '≤' : '=';
         return (
           <View
             key={item.id}
@@ -90,6 +98,12 @@ export function EquationListEditor({
                 autoCapitalize="none"
                 autoCorrect={false}
               />
+              <TouchableOpacity
+                style={styles.relBtn}
+                onPress={() => onUpdate(item.id, { expr: cycleRelationOp(item.expr) })}
+              >
+                <Text style={styles.relBtnText}>{relLabel}</Text>
+              </TouchableOpacity>
               <Switch
                 value={item.enabled}
                 onValueChange={() => onToggle(item.id)}
@@ -176,11 +190,11 @@ const styles = StyleSheet.create({
   eqTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
   },
   colorDot: {
-    width: 12,
-    height: 12,
+    width: 11,
+    height: 11,
     borderRadius: 6,
   },
   input: {
@@ -190,8 +204,21 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     paddingVertical: 4,
   },
+  relBtn: {
+    backgroundColor: '#1E293B',
+    borderRadius: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: '#334155',
+  },
+  relBtnText: {
+    color: '#38BDF8',
+    fontSize: 13,
+    fontWeight: '800',
+  },
   deleteBtn: {
-    paddingHorizontal: 6,
+    paddingHorizontal: 5,
     paddingVertical: 4,
   },
   deleteText: {
@@ -203,12 +230,12 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontSize: 11,
     marginTop: 4,
-    marginLeft: 20,
+    marginLeft: 18,
   },
   errorText: {
     color: '#FCA5A5',
     fontSize: 12,
     marginTop: 4,
-    marginLeft: 20,
+    marginLeft: 18,
   },
 });

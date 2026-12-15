@@ -23,6 +23,8 @@ export interface EquationItem {
   label?: string;
 }
 
+export type MeshQuality = 'fast' | 'high' | 'ultra';
+
 export interface ViewOptions {
   showXY: boolean;
   showXZ: boolean;
@@ -34,11 +36,37 @@ export interface ViewOptions {
   sliceAxis: SliceAxis;
   sliceValue: number;
   clipAtSlice: boolean;
+  quality: MeshQuality;
 }
+
+const QUALITY_RESOLUTION: Record<MeshQuality, number> = {
+  fast: 24,
+  high: 32,
+  ultra: 40,
+};
 
 const DEFAULT_EXERCISE = SOLID_EXERCISES_CATALOG[0];
 
 const PALETTE = ['#38BDF8', '#34D399', '#A78BFA', '#F472B6', '#FBBF24', '#FB923C'];
+
+function makeEmptyProjection(plane: ProjectionPlane, uLabel: string, vLabel: string) {
+  return {
+    plane,
+    mesh3D: EMPTY_MESH,
+    grid: new Uint8Array(0),
+    cols: 0,
+    rows: 0,
+    uMin: -2,
+    uMax: 2,
+    vMin: -2,
+    vMax: 2,
+    uLabel,
+    vLabel,
+    areaEstimate: 0,
+    triangles2D: new Float32Array(0),
+    contourSegments2D: new Float32Array(0),
+  };
+}
 
 interface WorkspaceContextValue {
   equations: EquationItem[];
@@ -58,6 +86,7 @@ interface WorkspaceContextValue {
   toggleEquation: (id: string) => void;
   setFirstOctant: (v: boolean) => void;
   setBounds: (b: BoundingBox3D) => void;
+  applyDomainScale: (radius: number) => void;
   setActiveSource: (src: 'equations' | 'integral') => void;
   setIntegralSpec: React.Dispatch<React.SetStateAction<IntegralSpec>>;
   updateViewOptions: (patch: Partial<ViewOptions>) => void;
@@ -79,6 +108,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       label: eq.label,
     }))
   );
+  // Debounced equations so rapid typing on mobile never stalls the 3D builder
+  const [debouncedEquations, setDebouncedEquations] = useState<EquationItem[]>(equations);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedEquations(equations), 140);
+    return () => clearTimeout(t);
+  }, [equations]);
+
   const [firstOctant, setFirstOctant] = useState(DEFAULT_EXERCISE.firstOctant);
   const [bounds, setBounds] = useState<BoundingBox3D>(DEFAULT_EXERCISE.bounds);
   const [activeSource, setActiveSource] = useState<'equations' | 'integral'>('equations');
@@ -98,6 +135,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     sliceAxis: 'Z',
     sliceValue: 1.5,
     clipAtSlice: false,
+    quality: 'high',
   });
 
   useEffect(() => {
@@ -124,72 +162,40 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
   }, [equations]);
 
-  const validConstraints = useMemo(
-    () =>
-      parsedEquations
-        .map((p) => p.parsed)
-        .filter((p): p is ParsedConstraint => p !== null),
-    [parsedEquations]
-  );
+  const validConstraints = useMemo(() => {
+    const out: ParsedConstraint[] = [];
+    for (const item of debouncedEquations) {
+      try {
+        out.push(
+          parseConstraint(item.expr, {
+            id: item.id,
+            color: item.color,
+            enabled: item.enabled,
+            label: item.label,
+          })
+        );
+      } catch {
+        // Ignore invalid equation while user is still typing
+      }
+    }
+    return out;
+  }, [debouncedEquations]);
 
   const solidModel = useMemo<SolidModel>(() => {
     if (activeSource === 'integral') {
       try {
-        return buildSolidFromIntegralSpec(integralSpec, { steps: 22 });
+        const steps =
+          viewOptions.quality === 'fast' ? 22 : viewOptions.quality === 'ultra' ? 36 : 28;
+        return buildSolidFromIntegralSpec(integralSpec, { steps });
       } catch {
         return {
           solidMesh: EMPTY_MESH,
           wireframeEdges: new Float32Array(0),
           referenceMeshes: [],
           projections: {
-            XY: {
-              plane: 'XY',
-              mesh3D: EMPTY_MESH,
-              grid: new Uint8Array(0),
-              cols: 0,
-              rows: 0,
-              uMin: -2,
-              uMax: 2,
-              vMin: -2,
-              vMax: 2,
-              uLabel: 'x',
-              vLabel: 'y',
-              areaEstimate: 0,
-              triangles2D: new Float32Array(0),
-              contourSegments2D: new Float32Array(0),
-            },
-            XZ: {
-              plane: 'XZ',
-              mesh3D: EMPTY_MESH,
-              grid: new Uint8Array(0),
-              cols: 0,
-              rows: 0,
-              uMin: -2,
-              uMax: 2,
-              vMin: 0,
-              vMax: 4,
-              uLabel: 'x',
-              vLabel: 'z',
-              areaEstimate: 0,
-              triangles2D: new Float32Array(0),
-              contourSegments2D: new Float32Array(0),
-            },
-            YZ: {
-              plane: 'YZ',
-              mesh3D: EMPTY_MESH,
-              grid: new Uint8Array(0),
-              cols: 0,
-              rows: 0,
-              uMin: -2,
-              uMax: 2,
-              vMin: 0,
-              vMax: 4,
-              uLabel: 'y',
-              vLabel: 'z',
-              areaEstimate: 0,
-              triangles2D: new Float32Array(0),
-              contourSegments2D: new Float32Array(0),
-            },
+            XY: makeEmptyProjection('XY', 'x', 'y'),
+            XZ: makeEmptyProjection('XZ', 'x', 'z'),
+            YZ: makeEmptyProjection('YZ', 'y', 'z'),
           },
           bounds,
           volumeEstimate: 0,
@@ -199,7 +205,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
     return buildSolidFromConstraints(validConstraints, {
       bounds,
-      resolution: 26,
+      resolution: QUALITY_RESOLUTION[viewOptions.quality],
       firstOctant,
       includeReferenceSurfaces: viewOptions.showReferenceSurfaces,
     });
@@ -210,6 +216,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     bounds,
     firstOctant,
     viewOptions.showReferenceSurfaces,
+    viewOptions.quality,
   ]);
 
   const sliceData = useMemo<SliceData | null>(() => {
@@ -220,7 +227,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       bounds,
       viewOptions.sliceAxis,
       viewOptions.sliceValue,
-      30
+      44
     );
   }, [
     viewOptions.sliceEnabled,
@@ -266,20 +273,34 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setActiveSource('equations');
   }, []);
 
+  const applyDomainScale = useCallback(
+    (radius: number) => {
+      setBounds({
+        minX: firstOctant ? 0 : -radius,
+        maxX: radius,
+        minY: firstOctant ? 0 : -radius,
+        maxY: radius,
+        minZ: 0,
+        maxZ: Math.max(radius * 1.4, 3),
+      });
+    },
+    [firstOctant]
+  );
+
   const updateViewOptions = useCallback((patch: Partial<ViewOptions>) => {
     setViewOptions((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const loadExerciseIntoStudio = useCallback((ex: SolidExercise) => {
-    setEquations(
-      ex.equations.map((eq, i) => ({
-        id: `${ex.id}-${i}`,
-        expr: eq.expr,
-        color: eq.color,
-        enabled: true,
-        label: eq.label,
-      }))
-    );
+    const loaded = ex.equations.map((eq, i) => ({
+      id: `${ex.id}-${i}`,
+      expr: eq.expr,
+      color: eq.color,
+      enabled: true,
+      label: eq.label,
+    }));
+    setEquations(loaded);
+    setDebouncedEquations(loaded);
     setFirstOctant(ex.firstOctant);
     setBounds(ex.bounds);
     setIntegralSpec(ex.solutionIntegral);
@@ -287,7 +308,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setActiveExerciseTitle(ex.title);
     setViewOptions((prev) => ({
       ...prev,
-      sliceValue: (ex.bounds.minZ + ex.bounds.maxZ) * 0.5,
+      sliceValue: Number(((ex.bounds.minZ + ex.bounds.maxZ) * 0.5).toFixed(2)),
       sliceAxis: 'Z',
     }));
   }, []);
@@ -329,6 +350,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     toggleEquation,
     setFirstOctant,
     setBounds,
+    applyDomainScale,
     setActiveSource,
     setIntegralSpec,
     updateViewOptions,

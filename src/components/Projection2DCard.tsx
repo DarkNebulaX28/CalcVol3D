@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Svg, { Line, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Line, Polygon, Rect, Text as SvgText } from 'react-native-svg';
 import { Projection2DData, ProjectionPlane } from '../domains/SolidGeometry';
 
 interface Projection2DCardProps {
@@ -17,22 +17,19 @@ export function Projection2DCard({
   onSelectPlane,
 }: Projection2DCardProps) {
   const data = projections[selectedPlane];
-  const size = 180;
+  const size = 188;
   const pad = 26;
   const plotW = size - pad * 2;
   const plotH = size - pad * 2;
 
-  const cellW = data.cols > 0 ? plotW / data.cols : 0;
-  const cellH = data.rows > 0 ? plotH / data.rows : 0;
+  const spanU = data.uMax - data.uMin || 1;
+  const spanV = data.vMax - data.vMin || 1;
 
-  const zeroU =
-    data.uMax > data.uMin
-      ? pad + ((0 - data.uMin) / (data.uMax - data.uMin)) * plotW
-      : pad;
-  const zeroV =
-    data.vMax > data.vMin
-      ? pad + plotH - ((0 - data.vMin) / (data.vMax - data.vMin)) * plotH
-      : pad + plotH;
+  const mapU = (u: number) => pad + ((u - data.uMin) / spanU) * plotW;
+  const mapV = (v: number) => pad + plotH - ((v - data.vMin) / spanV) * plotH;
+
+  const zeroU = mapU(0);
+  const zeroV = mapV(0);
 
   const fillColor =
     selectedPlane === 'XY'
@@ -41,31 +38,46 @@ export function Projection2DCard({
         ? '#34D399'
         : '#FBBF24';
 
-  const cells: React.ReactNode[] = [];
-  for (let r = 0; r < data.rows; r++) {
-    for (let c = 0; c < data.cols; c++) {
-      if (data.grid[r * data.cols + c] === 1) {
-        const x = pad + c * cellW;
-        const y = pad + plotH - (r + 1) * cellH;
-        cells.push(
-          <Rect
-            key={`${r}-${c}`}
-            x={x}
-            y={y}
-            width={Math.ceil(cellW)}
-            height={Math.ceil(cellH)}
-            fill={fillColor}
-            fillOpacity={0.55}
-          />
-        );
-      }
-    }
+  const polygons: React.ReactNode[] = [];
+  const tris = data.triangles2D;
+  for (let i = 0; i + 5 < tris.length; i += 6) {
+    const x1 = mapU(tris[i]).toFixed(1);
+    const y1 = mapV(tris[i + 1]).toFixed(1);
+    const x2 = mapU(tris[i + 2]).toFixed(1);
+    const y2 = mapV(tris[i + 3]).toFixed(1);
+    const x3 = mapU(tris[i + 4]).toFixed(1);
+    const y3 = mapV(tris[i + 5]).toFixed(1);
+    polygons.push(
+      <Polygon
+        key={`t-${i}`}
+        points={`${x1},${y1} ${x2},${y2} ${x3},${y3}`}
+        fill={fillColor}
+        fillOpacity={0.38}
+      />
+    );
+  }
+
+  const contourLines: React.ReactNode[] = [];
+  const segs = data.contourSegments2D;
+  for (let i = 0; i + 3 < segs.length; i += 4) {
+    contourLines.push(
+      <Line
+        key={`c-${i}`}
+        x1={mapU(segs[i]).toFixed(1)}
+        y1={mapV(segs[i + 1]).toFixed(1)}
+        x2={mapU(segs[i + 2]).toFixed(1)}
+        y2={mapV(segs[i + 3]).toFixed(1)}
+        stroke={fillColor}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+      />
+    );
   }
 
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <Text style={styles.title}>Proyección 2D (Sombra)</Text>
+        <Text style={styles.title}>Proyección 2D (Contorno suave)</Text>
         <View style={styles.tabs}>
           {PLANES.map((pl) => (
             <TouchableOpacity
@@ -88,11 +100,12 @@ export function Projection2DCard({
             y={pad}
             width={plotW}
             height={plotH}
-            fill="#0B1220"
+            fill="#070B14"
             stroke="#334155"
             strokeWidth={1}
           />
-          {cells}
+          {polygons}
+          {contourLines}
           {zeroU >= pad && zeroU <= pad + plotW && (
             <Line
               x1={zeroU}
@@ -136,7 +149,7 @@ export function Projection2DCard({
             Área sombra ≈ {data.areaEstimate.toFixed(2)} u²
           </Text>
           <Text style={styles.infoHint}>
-            Usa esta sombra para leer los límites de {data.uLabel} y {data.vLabel} al plantear la integral doble o los dos límites exteriores de la triple.
+            Lee aquí los límites de {data.uLabel} y {data.vLabel} para plantear tu integral doble o los dos límites exteriores de la triple.
           </Text>
         </View>
       </View>
@@ -161,7 +174,7 @@ const styles = StyleSheet.create({
   },
   title: {
     color: '#F8FAFC',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
   tabs: {
