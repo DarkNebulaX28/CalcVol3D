@@ -110,15 +110,18 @@ export function buildSolidFromConstraints(
     const id = c.id || `c-${i}`;
     realSeamIds.add(id);
     const plane = detectLinearPlane(c);
-    const evalSigned: ScalarFn3D = (x, y, z) => c.evaluateSigned(x, y, z);
+    const evalSigned: ScalarFn3D = (x, y, z) => {
+      fillCoordinateContext(x, y, z, scratch);
+      return c.evaluateSignedWithCtx(scratch);
+    };
     const gradFn: GradFn3D = plane
       ? () => [plane.nx, plane.ny, plane.nz]
       : (x, y, z) => {
           const h = 0.01;
           return [
-            (c.evaluateSigned(x + h, y, z) - c.evaluateSigned(x - h, y, z)) / (2 * h),
-            (c.evaluateSigned(x, y + h, z) - c.evaluateSigned(x, y - h, z)) / (2 * h),
-            (c.evaluateSigned(x, y, z + h) - c.evaluateSigned(x, y, z - h)) / (2 * h),
+            (evalSigned(x + h, y, z) - evalSigned(x - h, y, z)) / (2 * h),
+            (evalSigned(x, y + h, z) - evalSigned(x, y - h, z)) / (2 * h),
+            (evalSigned(x, y, z + h) - evalSigned(x, y, z - h)) / (2 * h),
           ];
         };
     surfaces.push({
@@ -301,23 +304,18 @@ export function buildSolidFromConstraints(
           }
         }
       }
+      const evalEq = (x: number, y: number, z: number): number => {
+        fillCoordinateContext(x, y, z, scratch);
+        const r = c.evaluateEqualityWithCtx(scratch);
+        return Number.isFinite(r) ? r : 1e4;
+      };
       const refMesh = extractIsosurface(refField, refRes, refRes, refRes, bounds, () => rgb, {
-        exactField: (x, y, z) => {
-          fillCoordinateContext(x, y, z, scratch);
-          const r = c.evaluateEqualityWithCtx(scratch);
-          return Number.isFinite(r) ? r : 1e4;
-        },
+        exactField: evalEq,
         normalResolver: (x, y, z, faceNormal) => {
           const h = 0.01;
-          const gx =
-            (c.evaluateEqualityResidual(x + h, y, z) - c.evaluateEqualityResidual(x - h, y, z)) /
-            (2 * h);
-          const gy =
-            (c.evaluateEqualityResidual(x, y + h, z) - c.evaluateEqualityResidual(x, y - h, z)) /
-            (2 * h);
-          const gz =
-            (c.evaluateEqualityResidual(x, y, z + h) - c.evaluateEqualityResidual(x, y, z - h)) /
-            (2 * h);
+          const gx = (evalEq(x + h, y, z) - evalEq(x - h, y, z)) / (2 * h);
+          const gy = (evalEq(x, y + h, z) - evalEq(x, y - h, z)) / (2 * h);
+          const gz = (evalEq(x, y, z + h) - evalEq(x, y, z - h)) / (2 * h);
           const len = Math.hypot(gx, gy, gz);
           if (len < 1e-6 || !Number.isFinite(len)) return faceNormal;
           let nxN = gx / len;

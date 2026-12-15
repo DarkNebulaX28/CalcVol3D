@@ -35,7 +35,7 @@ interface GeoGebraMathKeyboardProps {
   onToggleSystemKeyboard: () => void;
 }
 
-export function GeoGebraMathKeyboard({
+function GeoGebraMathKeyboardBase({
   visible,
   mode,
   coordSystem = 'cartesian',
@@ -482,6 +482,8 @@ export function GeoGebraMathKeyboard({
     </Animated.View>
   );
 }
+
+export const GeoGebraMathKeyboard = React.memo(GeoGebraMathKeyboardBase);
 
 const styles = StyleSheet.create({
   dock: {

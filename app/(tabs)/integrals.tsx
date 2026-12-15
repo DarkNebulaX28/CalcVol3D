@@ -31,6 +31,7 @@ import {
   smartBackspace,
 } from '../../src/domains/MathParser';
 import { buildSolidFromIntegralSpec } from '../../src/domains/SolidGeometry';
+import { useDebouncedValue } from '../../src/state/useDebouncedValue';
 import { useWorkspace } from '../../src/state/WorkspaceContext';
 import { COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
 import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
@@ -89,16 +90,27 @@ export default function IntegralsScreen() {
     }
   }, [integralSpec.dimension, focusedField]);
 
-  const result = useMemo(() => evaluateIntegral(integralSpec), [integralSpec]);
+  const evalDebounce = useDebouncedValue(integralSpec, 220);
+  const previewDebounce = useDebouncedValue(integralSpec, 450);
+
+  const result = useMemo(
+    () => evaluateIntegral(evalDebounce.value),
+    [evalDebounce.value]
+  );
 
   const previewSolid = useMemo(() => {
     if (!showPreview3D) return null;
     try {
-      return buildSolidFromIntegralSpec(integralSpec, { steps: 22 });
+      return buildSolidFromIntegralSpec(previewDebounce.value, { steps: 22 });
     } catch {
       return null;
     }
-  }, [integralSpec, showPreview3D]);
+  }, [previewDebounce.value, showPreview3D]);
+
+  const flushAll = () => {
+    evalDebounce.flush();
+    previewDebounce.flush();
+  };
 
   const switchMode = (dim: IntegralDimension, sys: CoordinateSystem) => {
     const effectiveSys: CoordinateSystem =
@@ -225,6 +237,7 @@ export default function IntegralsScreen() {
   };
 
   const handleKeypadSubmit = () => {
+    flushAll();
     const orderSeq: FormulaFieldKey[] =
       integralSpec.dimension === 'triple'
         ? ['outerMin', 'outerMax', 'middleMin', 'middleMax', 'innerMin', 'innerMax', 'integrand']
@@ -481,6 +494,7 @@ export default function IntegralsScreen() {
               solidModel={previewSolid}
               height={215}
               subtitle="Sólido desde tus límites"
+              isUpdating={previewDebounce.isPending}
               onInteractChange={(interacting) => {
                 setIsInteracting3D(interacting);
                 if (interacting) setKeyboardVisible(false);
@@ -514,6 +528,7 @@ export default function IntegralsScreen() {
                 solidModel={previewSolid}
                 fillContainer={true}
                 subtitle="Sólido desde tus límites"
+                isUpdating={previewDebounce.isPending}
                 onInteractChange={(interacting) => {
                   setIsInteracting3D(interacting);
                   if (interacting) setKeyboardVisible(false);
@@ -544,7 +559,10 @@ export default function IntegralsScreen() {
           onClear={handleKeypadClear}
           onMoveCursor={handleMoveCursor}
           onSubmit={handleKeypadSubmit}
-          onHide={() => setKeyboardVisible(false)}
+          onHide={() => {
+            flushAll();
+            setKeyboardVisible(false);
+          }}
           useSystemKeyboard={useSystemKeyboard}
           onToggleSystemKeyboard={() => setUseSystemKeyboard((p) => !p)}
         />

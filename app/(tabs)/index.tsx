@@ -41,6 +41,7 @@ export default function SolidStudioScreen() {
     integralSpec,
     viewOptions,
     solidModel,
+    isBuildingSolid,
     sliceData,
     activeExerciseTitle,
     canUndo,
@@ -48,6 +49,7 @@ export default function SolidStudioScreen() {
     addEquation,
     commitNewEquation,
     updateEquation,
+    flushEquations,
     setEquationSide,
     duplicateEquation,
     removeEquation,
@@ -171,6 +173,7 @@ export default function SolidStudioScreen() {
   };
 
   const handleKeyboardSubmit = () => {
+    flushEquations();
     if (focusedId === null) {
       handleCommitNew();
     } else {
@@ -318,6 +321,7 @@ export default function SolidStudioScreen() {
           clipAtSlice={viewOptions.clipAtSlice}
           height={viewportHeight}
           fillContainer={isSplitView}
+          isUpdating={isBuildingSolid}
           isExpanded={isExpanded3D}
           onToggleExpand={
             isSplitView
@@ -709,7 +713,10 @@ export default function SolidStudioScreen() {
         onClear={handleClear}
         onMoveCursor={handleMoveCursor}
         onSubmit={handleKeyboardSubmit}
-        onHide={() => setKeyboardVisible(false)}
+        onHide={() => {
+          flushEquations();
+          setKeyboardVisible(false);
+        }}
         useSystemKeyboard={useSystemKeyboard}
         onToggleSystemKeyboard={() => setUseSystemKeyboard((p) => !p)}
       />

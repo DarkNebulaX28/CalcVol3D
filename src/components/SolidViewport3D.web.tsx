@@ -90,6 +90,7 @@ export function SolidViewport3D({
   height = 270,
   fillContainer = false,
   subtitle,
+  isUpdating = false,
   isExpanded = false,
   onToggleExpand,
   onInteractChange,
@@ -487,7 +488,10 @@ export function SolidViewport3D({
       )}
 
       <View style={styles.topLeftBadge} pointerEvents="none">
-        <Text style={styles.badgeTitle}>{badgeLabel}</Text>
+        {isUpdating && <View style={styles.updatingDot} />}
+        <Text style={styles.badgeTitle}>
+          {isUpdating ? 'Actualizando 3D...' : badgeLabel}
+        </Text>
       </View>
 
       <View style={styles.topRightRow}>
@@ -641,12 +645,21 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 10,
     left: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     backgroundColor: 'rgba(15, 23, 42, 0.82)',
     borderRadius: RADII.pill,
     paddingHorizontal: 11,
     paddingVertical: 5,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
+  },
+  updatingDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: COLORS.primary,
   },
   badgeTitle: {
     color: COLORS.text,

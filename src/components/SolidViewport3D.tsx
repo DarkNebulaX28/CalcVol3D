@@ -37,6 +37,7 @@ export interface SolidViewport3DProps {
   height?: number;
   fillContainer?: boolean;
   subtitle?: string;
+  isUpdating?: boolean;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
   onInteractChange?: (interacting: boolean) => void;
@@ -103,6 +104,7 @@ export function SolidViewport3D({
   height = 270,
   fillContainer = false,
   subtitle,
+  isUpdating = false,
   isExpanded = false,
   onToggleExpand,
   onInteractChange,
@@ -325,7 +327,10 @@ export function SolidViewport3D({
 
       {/* Top-left compact volume pill */}
       <View style={styles.topLeftBadge} pointerEvents="none">
-        <Text style={styles.badgeTitle}>{badgeLabel}</Text>
+        {isUpdating && <View style={styles.updatingDot} />}
+        <Text style={styles.badgeTitle}>
+          {isUpdating ? 'Actualizando 3D...' : badgeLabel}
+        </Text>
       </View>
 
       {/* Top-right clean glass buttons (40x40): Mover, Centrar, Expandir */}
@@ -460,12 +465,21 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 10,
     left: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     backgroundColor: 'rgba(15, 23, 42, 0.82)',
     borderRadius: RADII.pill,
     paddingHorizontal: 11,
     paddingVertical: 5,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
+  },
+  updatingDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: COLORS.primary,
   },
   badgeTitle: {
     color: COLORS.text,

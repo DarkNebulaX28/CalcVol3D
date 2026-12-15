@@ -22,6 +22,7 @@ import {
   insertAtCursor,
   smartBackspace,
 } from '../../src/domains/MathParser';
+import { useDebouncedValue } from '../../src/state/useDebouncedValue';
 import { useWorkspace } from '../../src/state/WorkspaceContext';
 import { COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
 import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
@@ -70,14 +71,16 @@ export default function LineIntegralsScreen() {
     }
   }, [lineIntegralSpec.mode, focusedField]);
 
+  const lineDebounce = useDebouncedValue(lineIntegralSpec, 280);
+
   const result = useMemo(
-    () => evaluateLineIntegral(lineIntegralSpec),
-    [lineIntegralSpec]
+    () => evaluateLineIntegral(lineDebounce.value),
+    [lineDebounce.value]
   );
 
   const lineOverlay = useMemo(
-    () => buildLineIntegralOverlay3D(lineIntegralSpec, 96),
-    [lineIntegralSpec]
+    () => buildLineIntegralOverlay3D(lineDebounce.value, 96),
+    [lineDebounce.value]
   );
 
   const getFieldValue = (key: LineFieldKey): string => {
@@ -158,6 +161,7 @@ export default function LineIntegralsScreen() {
   };
 
   const handleSubmitField = () => {
+    lineDebounce.flush();
     const order: LineFieldKey[] =
       lineIntegralSpec.mode === 'scalar'
         ? ['xExpr', 'yExpr', 'zExpr', 'tMin', 'tMax', 'scalarIntegrand']
@@ -172,6 +176,7 @@ export default function LineIntegralsScreen() {
 
   const switchMode = (mode: LineIntegralMode) => {
     setLineIntegralSpec((prev) => ({ ...prev, mode }));
+    lineDebounce.flush();
   };
 
   const viewportSubtitle = result.isValid
@@ -304,6 +309,7 @@ export default function LineIntegralsScreen() {
             lineOverlay={lineOverlay}
             fillContainer={true}
             subtitle={viewportSubtitle}
+            isUpdating={lineDebounce.isPending}
             onInteractChange={setIsInteracting3D}
           />
           {legendNode}
@@ -325,6 +331,7 @@ export default function LineIntegralsScreen() {
                 lineOverlay={lineOverlay}
                 height={viewportExpanded ? 360 : 240}
                 subtitle={viewportSubtitle}
+                isUpdating={lineDebounce.isPending}
                 isExpanded={viewportExpanded}
                 onToggleExpand={() => setViewportExpanded((v) => !v)}
                 onInteractChange={setIsInteracting3D}
@@ -345,7 +352,10 @@ export default function LineIntegralsScreen() {
               <TactilePressable
                 key={preset.id}
                 style={[styles.presetChip, active && styles.presetChipActive]}
-                onPress={() => loadLinePreset(preset)}
+                onPress={() => {
+                  loadLinePreset(preset);
+                  lineDebounce.flush();
+                }}
               >
                 <View style={styles.presetHeader}>
                   <Text style={[styles.presetBadge, preset.mode === 'vector' && styles.presetBadgeVec]}>
@@ -495,7 +505,10 @@ export default function LineIntegralsScreen() {
         onClear={handleClear}
         onMoveCursor={handleMoveCursor}
         onSubmit={handleSubmitField}
-        onHide={() => setKeyboardVisible(false)}
+        onHide={() => {
+          lineDebounce.flush();
+          setKeyboardVisible(false);
+        }}
         useSystemKeyboard={useSystemKeyboard}
         onToggleSystemKeyboard={() => setUseSystemKeyboard((v) => !v)}
       />

@@ -116,6 +116,7 @@ interface WorkspaceContextValue {
   activeLinePresetId: string | null;
   viewOptions: ViewOptions;
   solidModel: SolidModel;
+  isBuildingSolid: boolean;
   sliceData: SliceData | null;
   completedExerciseIds: string[];
   activeExerciseTitle: string | null;
@@ -130,6 +131,7 @@ interface WorkspaceContextValue {
     sideMode?: SideMode
   ) => { ok: boolean; id?: string; error?: string };
   updateEquation: (id: string, patch: Partial<EquationItem>) => void;
+  flushEquations: () => void;
   setEquationSide: (id: string, side: SideMode) => void;
   duplicateEquation: (id: string) => void;
   removeEquation: (id: string) => void;
@@ -165,6 +167,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const [equations, setEquations] = useState<EquationItem[]>(initialEqs);
   const [debouncedEquations, setDebouncedEquations] = useState<EquationItem[]>(initialEqs);
+  const [isEquationDebouncePending, setIsEquationDebouncePending] = useState(false);
+  const [isMeshRebuilding, setIsMeshRebuilding] = useState(false);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [firstOctant, setFirstOctantState] = useState(DEFAULT_EXERCISE.firstOctant);
@@ -232,8 +236,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
+    setIsEquationDebouncePending(false);
     setEquations(nextEqs);
     setDebouncedEquations(nextEqs);
+  }, []);
+
+  const flushEquations = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setIsEquationDebouncePending(false);
+    setDebouncedEquations(stateRef.current.equations);
   }, []);
 
   useEffect(() => {
@@ -300,37 +314,85 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     return out;
   }, [debouncedEquations]);
 
-  const solidModel = useMemo<SolidModel>(() => {
-    if (activeSource === 'integral') {
-      try {
-        const steps =
-          viewOptions.quality === 'fast' ? 22 : viewOptions.quality === 'ultra' ? 36 : 28;
-        return buildSolidFromIntegralSpec(integralSpec, { steps });
-      } catch {
-        return {
-          solidMesh: EMPTY_MESH,
-          wireframeEdges: new Float32Array(0),
-          referenceMeshes: [],
-          projections: {
-            XY: makeEmptyProjection('XY', 'x', 'y'),
-            XZ: makeEmptyProjection('XZ', 'x', 'z'),
-            YZ: makeEmptyProjection('YZ', 'y', 'z'),
-          },
-          bounds,
-          volumeEstimate: 0,
-          isEmpty: true,
-        };
-      }
+  const effectiveIntegralSpec = activeSource === 'integral' ? integralSpec : null;
+
+  const [solidModel, setSolidModel] = useState<SolidModel>(() =>
+    buildSolidFromConstraints(validConstraints, {
+      bounds: DEFAULT_EXERCISE.bounds,
+      resolution: QUALITY_RESOLUTION.high,
+      firstOctant: DEFAULT_EXERCISE.firstOctant,
+      includeReferenceSurfaces: false,
+    })
+  );
+
+  const isFirstSolidEffectRef = useRef(true);
+
+  useEffect(() => {
+    if (isFirstSolidEffectRef.current) {
+      isFirstSolidEffectRef.current = false;
+      return;
     }
-    return buildSolidFromConstraints(validConstraints, {
-      bounds,
-      resolution: QUALITY_RESOLUTION[viewOptions.quality],
-      firstOctant,
-      includeReferenceSurfaces: viewOptions.showReferenceSurfaces,
+
+    let cancelled = false;
+    setIsMeshRebuilding(true);
+
+    const scheduleFrame =
+      typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame
+        : (cb: () => void) => setTimeout(cb, 0);
+    const cancelFrame =
+      typeof cancelAnimationFrame === 'function'
+        ? cancelAnimationFrame
+        : (id: number) => clearTimeout(id);
+
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    const frameId = scheduleFrame(() => {
+      if (cancelled) return;
+      timerId = setTimeout(() => {
+        if (cancelled) return;
+        let nextModel: SolidModel;
+        if (effectiveIntegralSpec) {
+          try {
+            const steps =
+              viewOptions.quality === 'fast' ? 22 : viewOptions.quality === 'ultra' ? 36 : 28;
+            nextModel = buildSolidFromIntegralSpec(effectiveIntegralSpec, { steps });
+          } catch {
+            nextModel = {
+              solidMesh: EMPTY_MESH,
+              wireframeEdges: new Float32Array(0),
+              referenceMeshes: [],
+              projections: {
+                XY: makeEmptyProjection('XY', 'x', 'y'),
+                XZ: makeEmptyProjection('XZ', 'x', 'z'),
+                YZ: makeEmptyProjection('YZ', 'y', 'z'),
+              },
+              bounds,
+              volumeEstimate: 0,
+              isEmpty: true,
+            };
+          }
+        } else {
+          nextModel = buildSolidFromConstraints(validConstraints, {
+            bounds,
+            resolution: QUALITY_RESOLUTION[viewOptions.quality],
+            firstOctant,
+            includeReferenceSurfaces: viewOptions.showReferenceSurfaces,
+          });
+        }
+        if (!cancelled) {
+          setSolidModel(nextModel);
+          setIsMeshRebuilding(false);
+        }
+      }, 0);
     });
+
+    return () => {
+      cancelled = true;
+      cancelFrame(frameId as number);
+      if (timerId !== null) clearTimeout(timerId);
+    };
   }, [
-    activeSource,
-    integralSpec,
+    effectiveIntegralSpec,
     validConstraints,
     bounds,
     firstOctant,
@@ -425,11 +487,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       );
       setEquations(next);
       if (patch.expr !== undefined) {
+        setIsEquationDebouncePending(true);
         if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = setTimeout(() => {
+          debounceTimerRef.current = null;
           setDebouncedEquations(next);
-        }, 140);
+          setIsEquationDebouncePending(false);
+        }, 450);
       } else {
+        setIsEquationDebouncePending(false);
         setDebouncedEquations(next);
       }
       setActiveSource('equations');
@@ -661,6 +727,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     activeLinePresetId,
     viewOptions,
     solidModel,
+    isBuildingSolid: isEquationDebouncePending || isMeshRebuilding,
     sliceData,
     completedExerciseIds,
     activeExerciseTitle,
@@ -672,6 +739,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     addEquation,
     commitNewEquation,
     updateEquation,
+    flushEquations,
     setEquationSide,
     duplicateEquation,
     removeEquation,
