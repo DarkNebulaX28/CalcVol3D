@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -7,18 +9,22 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { EquationListEditor } from '../../src/components/EquationListEditor';
-import { MathKeypad } from '../../src/components/MathKeypad';
+import { GeoGebraAlgebraList } from '../../src/components/GeoGebraAlgebraList';
+import { GeoGebraMathKeyboard } from '../../src/components/GeoGebraMathKeyboard';
 import { PrecisionSlider } from '../../src/components/PrecisionSlider';
 import { Projection2DCard } from '../../src/components/Projection2DCard';
 import { SolidViewport3D } from '../../src/components/SolidViewport3D';
+import { TactilePressable } from '../../src/components/TactilePressable';
+import { insertAtCursor, smartBackspace } from '../../src/domains/MathParser';
 import { ProjectionPlane, SliceAxis } from '../../src/domains/SolidGeometry';
 import { SOLID_EXERCISES_CATALOG } from '../../src/domains/StudyExercises';
-import { MeshQuality, useWorkspace } from '../../src/state/WorkspaceContext';
+import { MeshQuality, SideMode, useWorkspace } from '../../src/state/WorkspaceContext';
+import { COLORS, RADII } from '../../src/theme/tokens';
 
-type StudioTab = 'equations' | 'slices' | 'settings';
+type StudioTab = 'algebra' | 'slices' | 'settings';
 
 export default function SolidStudioScreen() {
+  const router = useRouter();
   const {
     equations,
     parsedEquations,
@@ -29,10 +35,18 @@ export default function SolidStudioScreen() {
     solidModel,
     sliceData,
     activeExerciseTitle,
+    canUndo,
+    canRedo,
     addEquation,
+    commitNewEquation,
     updateEquation,
+    setEquationSide,
+    duplicateEquation,
     removeEquation,
     toggleEquation,
+    clearEquations,
+    undo,
+    redo,
     setFirstOctant,
     applyDomainScale,
     setActiveSource,
@@ -40,34 +54,126 @@ export default function SolidStudioScreen() {
     loadExerciseIntoStudio,
   } = useWorkspace();
 
-  const [focusedEqId, setFocusedEqId] = useState<string | null>(
-    equations[0]?.id ?? null
-  );
-  const [studioTab, setStudioTab] = useState<StudioTab>('equations');
+  // null means the "+ Entrada..." row is active; string means an existing equation row
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [useSystemKeyboard, setUseSystemKeyboard] = useState(false);
+  const [newExprDraft, setNewExprDraft] = useState('');
+  const [newExprError, setNewExprError] = useState<string | null>(null);
+
+  const cursorMapRef = useRef<Record<string, number>>({});
+  const newCursorRef = useRef(0);
+
+  const [studioTab, setStudioTab] = useState<StudioTab>('algebra');
   const [isExpanded3D, setIsExpanded3D] = useState(false);
   const [isInteracting3D, setIsInteracting3D] = useState(false);
 
-  const getTargetEquation = () => {
-    const targetId = focusedEqId ?? equations[0]?.id;
-    return targetId ? equations.find((e) => e.id === targetId) : undefined;
+  // Keep focusedId synchronized if equations are deleted or replaced externally
+  useEffect(() => {
+    if (focusedId !== null && !equations.some((e) => e.id === focusedId)) {
+      setFocusedId(null);
+    }
+  }, [equations, focusedId]);
+
+  const handleFocusRow = (id: string | null) => {
+    setFocusedId(id);
+    setKeyboardVisible(true);
+    if (id !== null) {
+      const eq = equations.find((e) => e.id === id);
+      if (eq && cursorMapRef.current[id] === undefined) {
+        cursorMapRef.current[id] = eq.expr.length;
+      }
+    }
   };
 
-  const handleInsertToken = (token: string) => {
-    const eq = getTargetEquation();
+  const handleInsertToken = (token: string, cursorBackOffset = 0) => {
+    if (focusedId === null) {
+      const res = insertAtCursor(newExprDraft, newCursorRef.current, token, cursorBackOffset);
+      newCursorRef.current = res.cursor;
+      setNewExprDraft(res.text);
+      setNewExprError(null);
+      return;
+    }
+    const eq = equations.find((e) => e.id === focusedId);
     if (!eq) return;
-    updateEquation(eq.id, { expr: `${eq.expr}${token}` });
+    const cur = cursorMapRef.current[eq.id] ?? eq.expr.length;
+    const res = insertAtCursor(eq.expr, cur, token, cursorBackOffset);
+    cursorMapRef.current[eq.id] = res.cursor;
+    updateEquation(eq.id, { expr: res.text });
   };
 
   const handleBackspace = () => {
-    const eq = getTargetEquation();
-    if (!eq || eq.expr.length === 0) return;
-    updateEquation(eq.id, { expr: eq.expr.slice(0, -1) });
+    if (focusedId === null) {
+      const res = smartBackspace(newExprDraft, newCursorRef.current);
+      newCursorRef.current = res.cursor;
+      setNewExprDraft(res.text);
+      setNewExprError(null);
+      return;
+    }
+    const eq = equations.find((e) => e.id === focusedId);
+    if (!eq) return;
+    const cur = cursorMapRef.current[eq.id] ?? eq.expr.length;
+    const res = smartBackspace(eq.expr, cur);
+    cursorMapRef.current[eq.id] = res.cursor;
+    updateEquation(eq.id, { expr: res.text });
   };
 
   const handleClear = () => {
-    const eq = getTargetEquation();
+    if (focusedId === null) {
+      setNewExprDraft('');
+      newCursorRef.current = 0;
+      setNewExprError(null);
+      return;
+    }
+    const eq = equations.find((e) => e.id === focusedId);
     if (!eq) return;
+    cursorMapRef.current[eq.id] = 0;
     updateEquation(eq.id, { expr: '' });
+  };
+
+  const handleMoveCursor = (delta: -1 | 1) => {
+    if (focusedId === null) {
+      newCursorRef.current = Math.max(
+        0,
+        Math.min(newExprDraft.length, newCursorRef.current + delta)
+      );
+      return;
+    }
+    const eq = equations.find((e) => e.id === focusedId);
+    if (!eq) return;
+    const cur = cursorMapRef.current[eq.id] ?? eq.expr.length;
+    cursorMapRef.current[eq.id] = Math.max(0, Math.min(eq.expr.length, cur + delta));
+  };
+
+  const handleCommitNew = () => {
+    if (!newExprDraft.trim()) {
+      setKeyboardVisible(false);
+      return;
+    }
+    const res = commitNewEquation(newExprDraft, '=');
+    if (res.ok) {
+      setNewExprDraft('');
+      newCursorRef.current = 0;
+      setNewExprError(null);
+      setFocusedId(null);
+    } else {
+      setNewExprError(res.error ?? 'Revisa la sintaxis.');
+    }
+  };
+
+  const handleKeyboardSubmit = () => {
+    if (focusedId === null) {
+      handleCommitNew();
+    } else {
+      setFocusedId(null);
+      setKeyboardVisible(false);
+    }
+  };
+
+  const handleAddTemplate = (expr: string, side: SideMode) => {
+    const newId = addEquation(expr, side);
+    cursorMapRef.current[newId] = expr.length;
+    setFocusedId(newId);
   };
 
   const toggleProjection = (plane: ProjectionPlane) => {
@@ -93,413 +199,645 @@ export default function SolidStudioScreen() {
         ? bounds.maxY
         : bounds.maxZ;
 
+  const viewportHeight = isExpanded3D ? 385 : keyboardVisible ? 200 : 260;
+
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      scrollEnabled={!isInteracting3D}
-      keyboardShouldPersistTaps="handled"
-    >
-      {activeSource === 'integral' && (
-        <View style={styles.sourceBanner}>
-          <Text style={styles.sourceText}>
-            Mostrando sólido generado desde los límites de tu integral.
-          </Text>
-          <TouchableOpacity onPress={() => setActiveSource('equations')}>
-            <Text style={styles.sourceAction}>Volver a ecuaciones</Text>
-          </TouchableOpacity>
+    <View style={styles.screen}>
+      {/* Fixed Top Header + 3D Canvas (Always visible like GeoGebra 3D) */}
+      <View style={styles.topSection}>
+        <View style={styles.headerStrip}>
+          <View style={styles.headerLeft}>
+            <Text style={styles.activeTitle} numberOfLines={1}>
+              {activeSource === 'integral'
+                ? 'Vista desde Integral'
+                : activeExerciseTitle ?? 'Sólido personalizado'}
+            </Text>
+            {firstOctant && activeSource === 'equations' && (
+              <TactilePressable
+                style={styles.octantBadge}
+                onPress={() => setFirstOctant(false)}
+              >
+                <Text style={styles.octantBadgeText}>1er Octante ×</Text>
+              </TactilePressable>
+            )}
+          </View>
+
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={[styles.miniIconBtn, !canUndo && styles.miniIconDisabled]}
+              disabled={!canUndo}
+              onPress={undo}
+              accessibilityLabel="Deshacer"
+            >
+              <Ionicons name="arrow-undo-outline" size={17} color={COLORS.textSecondary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.miniIconBtn, !canRedo && styles.miniIconDisabled]}
+              disabled={!canRedo}
+              onPress={redo}
+              accessibilityLabel="Rehacer"
+            >
+              <Ionicons name="arrow-redo-outline" size={17} color={COLORS.textSecondary} />
+            </TouchableOpacity>
+            <TactilePressable
+              style={styles.exampleBtn}
+              onPress={() => {
+                const others = SOLID_EXERCISES_CATALOG.filter(
+                  (e) => e.title !== activeExerciseTitle
+                );
+                const pick = others[Math.floor(Math.random() * others.length)];
+                loadExerciseIntoStudio(pick);
+              }}
+            >
+              <Ionicons name="shuffle-outline" size={14} color={COLORS.primary} />
+              <Text style={styles.exampleBtnText}>Ejemplo</Text>
+            </TactilePressable>
+            <TactilePressable
+              style={styles.integralBtn}
+              onPress={() => router.push('/(tabs)/integrals')}
+            >
+              <Text style={styles.integralBtnText}>Integral →</Text>
+            </TactilePressable>
+          </View>
         </View>
-      )}
 
-      {activeExerciseTitle && activeSource === 'equations' && (
-        <View style={styles.titleRow}>
-          <Text style={styles.activeTitle}>{activeExerciseTitle}</Text>
-          <TouchableOpacity
-            style={styles.quickBtn}
-            onPress={() => {
-              const idx = Math.floor(Math.random() * SOLID_EXERCISES_CATALOG.length);
-              loadExerciseIntoStudio(SOLID_EXERCISES_CATALOG[idx]);
-            }}
-          >
-            <Text style={styles.quickBtnText}>Otro ejemplo</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      <SolidViewport3D
-        solidModel={solidModel}
-        showXY={viewOptions.showXY}
-        showXZ={viewOptions.showXZ}
-        showYZ={viewOptions.showYZ}
-        showWireframe={viewOptions.showWireframe}
-        sliceData={sliceData}
-        clipAtSlice={viewOptions.clipAtSlice}
-        height={isExpanded3D ? 395 : 275}
-        isExpanded={isExpanded3D}
-        onToggleExpand={() => setIsExpanded3D((p) => !p)}
-        onInteractChange={setIsInteracting3D}
-      />
-
-      {/* Segmented internal tabs */}
-      <View style={styles.tabBar}>
-        <TouchableOpacity
-          style={[styles.tabBtn, studioTab === 'equations' && styles.tabBtnActive]}
-          onPress={() => setStudioTab('equations')}
-        >
-          <Text
-            style={[
-              styles.tabBtnText,
-              studioTab === 'equations' && styles.tabBtnTextActive,
-            ]}
-          >
-            Ecuaciones ({equations.filter((e) => e.enabled).length})
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tabBtn, studioTab === 'slices' && styles.tabBtnActive]}
-          onPress={() => setStudioTab('slices')}
-        >
-          <Text
-            style={[
-              styles.tabBtnText,
-              studioTab === 'slices' && styles.tabBtnTextActive,
-            ]}
-          >
-            Cortes y Sombras
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tabBtn, studioTab === 'settings' && styles.tabBtnActive]}
-          onPress={() => setStudioTab('settings')}
-        >
-          <Text
-            style={[
-              styles.tabBtnText,
-              studioTab === 'settings' && styles.tabBtnTextActive,
-            ]}
-          >
-            Escala y Calidad
-          </Text>
-        </TouchableOpacity>
+        <SolidViewport3D
+          solidModel={solidModel}
+          showXY={viewOptions.showXY}
+          showXZ={viewOptions.showXZ}
+          showYZ={viewOptions.showYZ}
+          showWireframe={viewOptions.showWireframe}
+          sliceData={sliceData}
+          clipAtSlice={viewOptions.clipAtSlice}
+          height={viewportHeight}
+          isExpanded={isExpanded3D}
+          onToggleExpand={() => {
+            setIsExpanded3D((p) => !p);
+            setKeyboardVisible(false);
+          }}
+          onInteractChange={(interacting) => {
+            setIsInteracting3D(interacting);
+            if (interacting && keyboardVisible) {
+              setKeyboardVisible(false);
+            }
+          }}
+        />
       </View>
 
-      {studioTab === 'equations' && (
-        <View>
-          <MathKeypad
-            onInsert={handleInsertToken}
-            onBackspace={handleBackspace}
-            onClear={handleClear}
-          />
-          <EquationListEditor
-            parsedEquations={parsedEquations}
-            focusedId={focusedEqId}
-            onFocusId={setFocusedEqId}
-            onUpdate={updateEquation}
-            onToggle={toggleEquation}
-            onRemove={removeEquation}
-            onAdd={addEquation}
-          />
+      {/* Segmented internal tabs */}
+      <View style={styles.tabBarWrap}>
+        <View style={styles.tabBar}>
+          {(
+            [
+              { key: 'algebra', label: `Álgebra (${equations.length})`, icon: 'list-outline' },
+              { key: 'slices', label: 'Cortes y Sombras', icon: 'layers-outline' },
+              { key: 'settings', label: 'Ajustes', icon: 'options-outline' },
+            ] as Array<{ key: StudioTab; label: string; icon: keyof typeof Ionicons.glyphMap }>
+          ).map((t) => {
+            const active = studioTab === t.key;
+            return (
+              <TouchableOpacity
+                key={t.key}
+                style={[styles.tabBtn, active && styles.tabBtnActive]}
+                onPress={() => {
+                  setStudioTab(t.key);
+                  if (t.key !== 'algebra') setKeyboardVisible(false);
+                }}
+              >
+                <Ionicons
+                  name={t.icon}
+                  size={15}
+                  color={active ? '#FFFFFF' : COLORS.textMuted}
+                />
+                <Text style={[styles.tabBtnText, active && styles.tabBtnTextActive]}>
+                  {t.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
-      )}
+      </View>
 
-      {studioTab === 'slices' && (
-        <View>
-          <View style={styles.toolbarCard}>
-            <Text style={styles.toolbarLabel}>Proyecciones en planos coordenados</Text>
-            <View style={styles.chipRow}>
-              <TouchableOpacity
-                style={[styles.chip, viewOptions.showXY && styles.chipActive]}
-                onPress={() => toggleProjection('XY')}
-              >
-                <Text style={[styles.chipText, viewOptions.showXY && styles.chipTextActive]}>
-                  Sombra XY
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.chip, viewOptions.showXZ && styles.chipActive]}
-                onPress={() => toggleProjection('XZ')}
-              >
-                <Text style={[styles.chipText, viewOptions.showXZ && styles.chipTextActive]}>
-                  Sombra XZ
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.chip, viewOptions.showYZ && styles.chipActive]}
-                onPress={() => toggleProjection('YZ')}
-              >
-                <Text style={[styles.chipText, viewOptions.showYZ && styles.chipTextActive]}>
-                  Sombra YZ
-                </Text>
-              </TouchableOpacity>
+      {/* Scrollable Bottom Panel */}
+      <ScrollView
+        style={styles.bottomScroll}
+        contentContainerStyle={styles.bottomContent}
+        scrollEnabled={!isInteracting3D}
+        keyboardShouldPersistTaps="handled"
+      >
+        {activeSource === 'integral' && (
+          <View style={styles.sourceBanner}>
+            <View style={styles.sourceTextWrap}>
+              <Ionicons name="information-circle-outline" size={18} color={COLORS.primary} />
+              <Text style={styles.sourceText}>
+                Mostrando el sólido construido desde los límites de la pestaña Integrales.
+              </Text>
             </View>
+            <TactilePressable
+              style={styles.sourceBackBtn}
+              onPress={() => setActiveSource('equations')}
+            >
+              <Text style={styles.sourceAction}>Volver a ecuaciones</Text>
+            </TactilePressable>
+          </View>
+        )}
 
-            <View style={styles.sliceHeader}>
-              <View style={styles.sliceLeft}>
-                <Text style={styles.sliceTitle}>Corte transversal (Slice)</Text>
-                {sliceData && (
-                  <Text style={styles.sliceStat}>
-                    Área A({viewOptions.sliceAxis.toLowerCase()}={viewOptions.sliceValue.toFixed(2)}) ≈{' '}
-                    {sliceData.areaEstimate.toFixed(2)} u²
+        {studioTab === 'algebra' && (
+          <View>
+            <View style={styles.algebraHeader}>
+              <Text style={styles.algebraHint}>
+                Toca el círculo de color para mostrar/ocultar
+              </Text>
+              {equations.length > 0 && (
+                <TouchableOpacity onPress={clearEquations} hitSlop={6}>
+                  <Text style={styles.clearLink}>Limpiar todo</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            <GeoGebraAlgebraList
+              entries={parsedEquations}
+              focusedId={focusedId}
+              newExprDraft={newExprDraft}
+              newExprError={newExprError}
+              useSystemKeyboard={useSystemKeyboard}
+              onFocusRow={handleFocusRow}
+              onChangeRowExpr={(id, text) => updateEquation(id, { expr: text })}
+              onSelectionChangeRow={(id, cursor) => {
+                cursorMapRef.current[id] = cursor;
+              }}
+              onToggleRow={toggleEquation}
+              onSetSide={setEquationSide}
+              onDuplicateRow={duplicateEquation}
+              onRemoveRow={removeEquation}
+              onChangeNewDraft={(txt) => {
+                setNewExprDraft(txt);
+                setNewExprError(null);
+              }}
+              onSelectionChangeNew={(cursor) => {
+                newCursorRef.current = cursor;
+              }}
+              onCommitNew={handleCommitNew}
+              onAddTemplate={handleAddTemplate}
+            />
+          </View>
+        )}
+
+        {studioTab === 'slices' && (
+          <View>
+            <View style={styles.toolbarCard}>
+              <Text style={styles.toolbarLabel}>Proyecciones en planos coordenados</Text>
+              <View style={styles.chipRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.chip,
+                    viewOptions.showXY && {
+                      backgroundColor: 'rgba(56, 189, 248, 0.2)',
+                      borderColor: COLORS.planeXY,
+                    },
+                  ]}
+                  onPress={() => toggleProjection('XY')}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      viewOptions.showXY && { color: COLORS.planeXY },
+                    ]}
+                  >
+                    Sombra XY
                   </Text>
-                )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.chip,
+                    viewOptions.showXZ && {
+                      backgroundColor: 'rgba(52, 211, 153, 0.2)',
+                      borderColor: COLORS.planeXZ,
+                    },
+                  ]}
+                  onPress={() => toggleProjection('XZ')}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      viewOptions.showXZ && { color: COLORS.planeXZ },
+                    ]}
+                  >
+                    Sombra XZ
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.chip,
+                    viewOptions.showYZ && {
+                      backgroundColor: 'rgba(251, 191, 36, 0.2)',
+                      borderColor: COLORS.planeYZ,
+                    },
+                  ]}
+                  onPress={() => toggleProjection('YZ')}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      viewOptions.showYZ && { color: COLORS.planeYZ },
+                    ]}
+                  >
+                    Sombra YZ
+                  </Text>
+                </TouchableOpacity>
               </View>
-              <Switch
-                value={viewOptions.sliceEnabled}
-                onValueChange={(v) => updateViewOptions({ sliceEnabled: v })}
-                trackColor={{ false: '#334155', true: '#EA580C' }}
-                thumbColor="#F8FAFC"
-              />
-            </View>
 
-            {viewOptions.sliceEnabled && (
-              <View style={styles.sliceControls}>
-                <View style={styles.axisRow}>
-                  {(['X', 'Y', 'Z'] as SliceAxis[]).map((ax) => (
+              <View style={styles.sliceHeader}>
+                <View style={styles.sliceLeft}>
+                  <Text style={styles.sliceTitle}>Plano de corte (Slice)</Text>
+                  {activeSource !== 'equations' ? (
+                    <Text style={styles.sliceMuted}>
+                      Disponible en modo Ecuaciones
+                    </Text>
+                  ) : (
+                    sliceData && (
+                      <Text style={styles.sliceStat}>
+                        Área A({viewOptions.sliceAxis.toLowerCase()}={viewOptions.sliceValue.toFixed(2)}) ≈{' '}
+                        {sliceData.areaEstimate.toFixed(2)} u²
+                      </Text>
+                    )
+                  )}
+                </View>
+                <Switch
+                  value={viewOptions.sliceEnabled}
+                  disabled={activeSource !== 'equations'}
+                  onValueChange={(v) => updateViewOptions({ sliceEnabled: v })}
+                  trackColor={{ false: COLORS.borderStrong, true: COLORS.sliceBg }}
+                  thumbColor={COLORS.text}
+                />
+              </View>
+
+              {viewOptions.sliceEnabled && activeSource === 'equations' && (
+                <View style={styles.sliceControls}>
+                  <View style={styles.axisRow}>
+                    {(['X', 'Y', 'Z'] as SliceAxis[]).map((ax) => (
+                      <TouchableOpacity
+                        key={ax}
+                        style={[
+                          styles.axisBtn,
+                          viewOptions.sliceAxis === ax && styles.axisBtnActive,
+                        ]}
+                        onPress={() => {
+                          const mn =
+                            ax === 'X' ? bounds.minX : ax === 'Y' ? bounds.minY : bounds.minZ;
+                          const mx =
+                            ax === 'X' ? bounds.maxX : ax === 'Y' ? bounds.maxY : bounds.maxZ;
+                          updateViewOptions({
+                            sliceAxis: ax,
+                            sliceValue: Number(((mn + mx) * 0.5).toFixed(2)),
+                          });
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.axisBtnText,
+                            viewOptions.sliceAxis === ax && styles.chipTextActive,
+                          ]}
+                        >
+                          Eje {ax}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
                     <TouchableOpacity
-                      key={ax}
                       style={[
                         styles.axisBtn,
-                        viewOptions.sliceAxis === ax && styles.axisBtnActive,
+                        viewOptions.clipAtSlice && styles.clipBtnActive,
                       ]}
-                      onPress={() => {
-                        const mn =
-                          ax === 'X' ? bounds.minX : ax === 'Y' ? bounds.minY : bounds.minZ;
-                        const mx =
-                          ax === 'X' ? bounds.maxX : ax === 'Y' ? bounds.maxY : bounds.maxZ;
-                        updateViewOptions({
-                          sliceAxis: ax,
-                          sliceValue: Number(((mn + mx) * 0.5).toFixed(2)),
-                        });
-                      }}
+                      onPress={() =>
+                        updateViewOptions({ clipAtSlice: !viewOptions.clipAtSlice })
+                      }
                     >
                       <Text
                         style={[
                           styles.axisBtnText,
-                          viewOptions.sliceAxis === ax && styles.chipTextActive,
+                          viewOptions.clipAtSlice && styles.chipTextActive,
                         ]}
                       >
-                        Eje {ax}
+                        Cortar sólido
                       </Text>
                     </TouchableOpacity>
-                  ))}
-                  <TouchableOpacity
+                  </View>
+
+                  <PrecisionSlider
+                    min={axisMin}
+                    max={axisMax}
+                    step={0.05}
+                    value={viewOptions.sliceValue}
+                    label={`Plano ${viewOptions.sliceAxis.toLowerCase()} = c`}
+                    onChange={(val) => updateViewOptions({ sliceValue: val })}
+                    onInteractChange={setIsInteracting3D}
+                  />
+                </View>
+              )}
+            </View>
+
+            <Projection2DCard
+              projections={solidModel.projections}
+              selectedPlane={viewOptions.activeProjectionCard ?? 'XY'}
+              onSelectPlane={(plane) =>
+                updateViewOptions({ activeProjectionCard: plane })
+              }
+            />
+          </View>
+        )}
+
+        {studioTab === 'settings' && (
+          <View style={styles.toolbarCard}>
+            <Text style={styles.toolbarLabel}>Calidad de malla 3D (Suavizado)</Text>
+            <View style={styles.chipRow}>
+              {(
+                [
+                  { key: 'fast', label: 'Rápida (24³)' },
+                  { key: 'high', label: 'Alta (32³)' },
+                  { key: 'ultra', label: 'Ultra (40³)' },
+                ] as Array<{ key: MeshQuality; label: string }>
+              ).map((q) => (
+                <TouchableOpacity
+                  key={q.key}
+                  style={[styles.chip, viewOptions.quality === q.key && styles.chipActive]}
+                  onPress={() => updateViewOptions({ quality: q.key })}
+                >
+                  <Text
                     style={[
-                      styles.axisBtn,
-                      viewOptions.clipAtSlice && styles.clipBtnActive,
+                      styles.chipText,
+                      viewOptions.quality === q.key && styles.chipTextActive,
                     ]}
-                    onPress={() =>
-                      updateViewOptions({ clipAtSlice: !viewOptions.clipAtSlice })
-                    }
                   >
-                    <Text
-                      style={[
-                        styles.axisBtnText,
-                        viewOptions.clipAtSlice && styles.chipTextActive,
-                      ]}
-                    >
-                      Cortar sólido
+                    {q.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={[styles.toolbarLabel, { marginTop: 14 }]}>
+              Tamaño de la caja (Dominio X, Y)
+            </Text>
+            <View style={styles.chipRow}>
+              {[2.5, 3.5, 5, 8].map((r) => {
+                const active = Math.abs(bounds.maxX - r) < 0.25;
+                return (
+                  <TouchableOpacity
+                    key={r}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => applyDomainScale(r)}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                      ±{r}
                     </Text>
                   </TouchableOpacity>
-                </View>
+                );
+              })}
+            </View>
 
-                <PrecisionSlider
-                  min={axisMin}
-                  max={axisMax}
-                  step={0.05}
-                  value={viewOptions.sliceValue}
-                  label={`Plano ${viewOptions.sliceAxis.toLowerCase()} = c`}
-                  onChange={(val) => updateViewOptions({ sliceValue: val })}
-                  onInteractChange={setIsInteracting3D}
-                />
+            <View style={styles.switchRow}>
+              <View style={styles.switchInfo}>
+                <Text style={styles.switchLabel}>Restringir al 1er Octante</Text>
+                <Text style={styles.switchSub}>Recorta el sólido a x ≥ 0, y ≥ 0, z ≥ 0</Text>
               </View>
-            )}
-          </View>
+              <Switch
+                value={firstOctant}
+                onValueChange={setFirstOctant}
+                trackColor={{ false: COLORS.borderStrong, true: COLORS.warningBg }}
+                thumbColor={COLORS.text}
+              />
+            </View>
 
-          <Projection2DCard
-            projections={solidModel.projections}
-            selectedPlane={viewOptions.activeProjectionCard ?? 'XY'}
-            onSelectPlane={(plane) =>
-              updateViewOptions({ activeProjectionCard: plane })
-            }
-          />
-        </View>
-      )}
+            <View style={styles.switchRow}>
+              <View style={styles.switchInfo}>
+                <Text style={styles.switchLabel}>Caja delimitadora</Text>
+                <Text style={styles.switchSub}>Muestra los bordes del dominio 3D</Text>
+              </View>
+              <Switch
+                value={viewOptions.showWireframe}
+                onValueChange={(v) => updateViewOptions({ showWireframe: v })}
+                trackColor={{ false: COLORS.borderStrong, true: COLORS.primaryBg }}
+                thumbColor={COLORS.text}
+              />
+            </View>
 
-      {studioTab === 'settings' && (
-        <View style={styles.toolbarCard}>
-          <Text style={styles.toolbarLabel}>Calidad de malla 3D (Suavizado)</Text>
-          <View style={styles.chipRow}>
-            {(
-              [
-                { key: 'fast', label: 'Rápida (24³)' },
-                { key: 'high', label: 'Alta (32³)' },
-                { key: 'ultra', label: 'Ultra (40³)' },
-              ] as Array<{ key: MeshQuality; label: string }>
-            ).map((q) => (
-              <TouchableOpacity
-                key={q.key}
-                style={[styles.chip, viewOptions.quality === q.key && styles.chipActive]}
-                onPress={() => updateViewOptions({ quality: q.key })}
-              >
-                <Text
-                  style={[
-                    styles.chipText,
-                    viewOptions.quality === q.key && styles.chipTextActive,
-                  ]}
-                >
-                  {q.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
+            <View style={styles.switchRow}>
+              <View style={styles.switchInfo}>
+                <Text style={styles.switchLabel}>Superficies completas translúcidas</Text>
+                <Text style={styles.switchSub}>Muestra las ecuaciones padre sin recortar</Text>
+              </View>
+              <Switch
+                value={viewOptions.showReferenceSurfaces}
+                onValueChange={(v) => updateViewOptions({ showReferenceSurfaces: v })}
+                trackColor={{ false: COLORS.borderStrong, true: COLORS.primaryBg }}
+                thumbColor={COLORS.text}
+              />
+            </View>
           </View>
+        )}
+      </ScrollView>
 
-          <Text style={[styles.toolbarLabel, { marginTop: 14 }]}>
-            Tamaño de la caja (Dominio X, Y)
-          </Text>
-          <View style={styles.chipRow}>
-            {[2.5, 3.5, 5, 8].map((r) => (
-              <TouchableOpacity
-                key={r}
-                style={[
-                  styles.chip,
-                  Math.abs(bounds.maxX - r) < 0.25 && styles.chipActive,
-                ]}
-                onPress={() => applyDomainScale(r)}
-              >
-                <Text style={styles.chipText}>±{r}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          <View style={styles.switchRow}>
-            <Text style={styles.switchLabel}>Restringir al 1er Octante (x,y,z ≥ 0)</Text>
-            <Switch
-              value={firstOctant}
-              onValueChange={setFirstOctant}
-              trackColor={{ false: '#334155', true: '#D97706' }}
-              thumbColor="#F8FAFC"
-            />
-          </View>
-
-          <View style={styles.switchRow}>
-            <Text style={styles.switchLabel}>Mostrar caja delimitadora</Text>
-            <Switch
-              value={viewOptions.showWireframe}
-              onValueChange={(v) => updateViewOptions({ showWireframe: v })}
-              trackColor={{ false: '#334155', true: '#0284C7' }}
-              thumbColor="#F8FAFC"
-            />
-          </View>
-
-          <View style={styles.switchRow}>
-            <Text style={styles.switchLabel}>Superficies completas translúcidas</Text>
-            <Switch
-              value={viewOptions.showReferenceSurfaces}
-              onValueChange={(v) => updateViewOptions({ showReferenceSurfaces: v })}
-              trackColor={{ false: '#334155', true: '#0284C7' }}
-              thumbColor="#F8FAFC"
-            />
-          </View>
-        </View>
-      )}
-    </ScrollView>
+      {/* Docked GeoGebra Math Keyboard */}
+      <GeoGebraMathKeyboard
+        visible={keyboardVisible && studioTab === 'algebra'}
+        mode="equations"
+        onInsert={handleInsertToken}
+        onBackspace={handleBackspace}
+        onClear={handleClear}
+        onMoveCursor={handleMoveCursor}
+        onSubmit={handleKeyboardSubmit}
+        onHide={() => setKeyboardVisible(false)}
+        useSystemKeyboard={useSystemKeyboard}
+        onToggleSystemKeyboard={() => setUseSystemKeyboard((p) => !p)}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#080D1A',
+    backgroundColor: COLORS.bg,
   },
-  content: {
-    padding: 14,
-    paddingBottom: 34,
-  },
-  sourceBanner: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: 'rgba(2, 132, 199, 0.16)',
-    borderColor: '#0284C7',
-    borderWidth: 1,
-    borderRadius: 10,
+  topSection: {
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 10,
+    paddingTop: 8,
   },
-  sourceText: {
-    color: '#BAE6FD',
-    fontSize: 12,
-    flex: 1,
-  },
-  sourceAction: {
-    color: '#38BDF8',
-    fontSize: 12,
-    fontWeight: '700',
-    marginLeft: 8,
-  },
-  titleRow: {
+  headerStrip: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 8,
+    gap: 8,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
   },
   activeTitle: {
-    color: '#E2E8F0',
+    color: COLORS.text,
     fontSize: 15,
     fontWeight: '800',
+    flexShrink: 1,
   },
-  quickBtn: {
-    backgroundColor: '#1E293B',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+  octantBadge: {
+    backgroundColor: 'rgba(180, 83, 9, 0.25)',
+    borderColor: COLORS.warning,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderRadius: RADII.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
-  quickBtnText: {
-    color: '#38BDF8',
+  octantBadgeText: {
+    color: COLORS.warning,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  miniIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  miniIconDisabled: {
+    opacity: 0.35,
+  },
+  exampleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 9,
+    height: 34,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+  },
+  exampleBtnText: {
+    color: COLORS.primary,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  integralBtn: {
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 10,
+    height: 34,
+    justifyContent: 'center',
+  },
+  integralBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  tabBarWrap: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
   },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: '#0F172A',
-    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.md,
     padding: 4,
     borderWidth: 1,
-    borderColor: '#1E293B',
-    marginBottom: 10,
+    borderColor: COLORS.border,
     gap: 4,
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 8,
+    minHeight: 36,
+    flexDirection: 'row',
+    gap: 5,
     borderRadius: 9,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   tabBtnActive: {
-    backgroundColor: '#0284C7',
+    backgroundColor: COLORS.primaryBg,
   },
   tabBtnText: {
-    color: '#94A3B8',
+    color: COLORS.textMuted,
     fontSize: 12,
     fontWeight: '700',
   },
   tabBtnTextActive: {
     color: '#FFFFFF',
   },
-  toolbarCard: {
-    backgroundColor: '#0F172A',
-    borderRadius: 14,
+  bottomScroll: {
+    flex: 1,
+  },
+  bottomContent: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 24,
+  },
+  algebraHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+    paddingHorizontal: 2,
+  },
+  algebraHint: {
+    color: COLORS.textSubtle,
+    fontSize: 12,
+  },
+  clearLink: {
+    color: COLORS.dangerText,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  sourceBanner: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderColor: COLORS.primary,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderRadius: RADII.md,
+    padding: 12,
+    marginBottom: 10,
+    gap: 8,
+  },
+  sourceTextWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sourceText: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    flex: 1,
+  },
+  sourceBackBtn: {
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADII.sm,
+    minHeight: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sourceAction: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  toolbarCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 12,
     marginBottom: 10,
   },
   toolbarLabel: {
-    color: '#94A3B8',
-    fontSize: 11,
+    color: COLORS.textMuted,
+    fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
     marginBottom: 8,
@@ -507,24 +845,25 @@ const styles = StyleSheet.create({
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 7,
+    gap: 8,
   },
   chip: {
-    backgroundColor: '#1E293B',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 13,
+    minHeight: 36,
+    justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: COLORS.borderStrong,
   },
   chipActive: {
-    backgroundColor: '#0284C7',
-    borderColor: '#38BDF8',
+    backgroundColor: COLORS.primaryBg,
+    borderColor: COLORS.primary,
   },
   chipText: {
-    color: '#CBD5E1',
+    color: COLORS.textSecondary,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   chipTextActive: {
     color: '#FFFFFF',
@@ -536,21 +875,27 @@ const styles = StyleSheet.create({
     marginTop: 14,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: '#1E293B',
+    borderTopColor: COLORS.border,
   },
   sliceLeft: {
     flex: 1,
   },
   sliceTitle: {
-    color: '#F8FAFC',
-    fontSize: 13,
+    color: COLORS.text,
+    fontSize: 14,
     fontWeight: '700',
   },
-  sliceStat: {
-    color: '#FB923C',
+  sliceMuted: {
+    color: COLORS.textSubtle,
     fontSize: 12,
-    fontWeight: '600',
     marginTop: 2,
+  },
+  sliceStat: {
+    color: COLORS.slice,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   sliceControls: {
     marginTop: 10,
@@ -562,19 +907,24 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   axisBtn: {
-    backgroundColor: '#1E293B',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 12,
+    minHeight: 36,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
   },
   axisBtnActive: {
-    backgroundColor: '#EA580C',
+    backgroundColor: COLORS.sliceBg,
+    borderColor: COLORS.slice,
   },
   clipBtnActive: {
-    backgroundColor: '#7C3AED',
+    backgroundColor: COLORS.purpleBg,
+    borderColor: COLORS.purple,
   },
   axisBtnText: {
-    color: '#CBD5E1',
+    color: COLORS.textSecondary,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -585,13 +935,20 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#1E293B',
+    borderTopColor: COLORS.border,
+  },
+  switchInfo: {
+    flex: 1,
+    paddingRight: 10,
   },
   switchLabel: {
-    color: '#E2E8F0',
+    color: COLORS.text,
     fontSize: 13,
-    fontWeight: '600',
-    flex: 1,
-    paddingRight: 8,
+    fontWeight: '700',
+  },
+  switchSub: {
+    color: COLORS.textSubtle,
+    fontSize: 11,
+    marginTop: 2,
   },
 });

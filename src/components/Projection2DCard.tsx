@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import Svg, { Line, Polygon, Rect, Text as SvgText } from 'react-native-svg';
 import { Projection2DData, ProjectionPlane } from '../domains/SolidGeometry';
+import { COLORS, RADII } from '../theme/tokens';
 
 interface Projection2DCardProps {
   projections: Record<ProjectionPlane, Projection2DData>;
@@ -9,15 +10,21 @@ interface Projection2DCardProps {
   onSelectPlane: (plane: ProjectionPlane) => void;
 }
 
-const PLANES: ProjectionPlane[] = ['XY', 'XZ', 'YZ'];
+const PLANES: Array<{ key: ProjectionPlane; color: string }> = [
+  { key: 'XY', color: COLORS.planeXY },
+  { key: 'XZ', color: COLORS.planeXZ },
+  { key: 'YZ', color: COLORS.planeYZ },
+];
 
 export function Projection2DCard({
   projections,
   selectedPlane,
   onSelectPlane,
 }: Projection2DCardProps) {
+  const { width } = useWindowDimensions();
+  const isCompact = width < 400;
   const data = projections[selectedPlane];
-  const size = 188;
+  const size = isCompact ? 166 : 184;
   const pad = 26;
   const plotW = size - pad * 2;
   const plotH = size - pad * 2;
@@ -33,10 +40,10 @@ export function Projection2DCard({
 
   const fillColor =
     selectedPlane === 'XY'
-      ? '#38BDF8'
+      ? COLORS.planeXY
       : selectedPlane === 'XZ'
-        ? '#34D399'
-        : '#FBBF24';
+        ? COLORS.planeXZ
+        : COLORS.planeYZ;
 
   const polygons: React.ReactNode[] = [];
   const tris = data.triangles2D;
@@ -76,32 +83,44 @@ export function Projection2DCard({
 
   return (
     <View style={styles.card}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Proyección 2D (Contorno suave)</Text>
-        <View style={styles.tabs}>
-          {PLANES.map((pl) => (
+      <Text style={styles.title}>Proyección 2D (Sombra del sólido)</Text>
+      <View style={styles.tabs}>
+        {PLANES.map((pl) => {
+          const active = selectedPlane === pl.key;
+          return (
             <TouchableOpacity
-              key={pl}
-              style={[styles.tab, selectedPlane === pl && styles.tabActive]}
-              onPress={() => onSelectPlane(pl)}
+              key={pl.key}
+              style={[
+                styles.tab,
+                active && {
+                  backgroundColor: `${pl.color}26`,
+                  borderColor: pl.color,
+                },
+              ]}
+              onPress={() => onSelectPlane(pl.key)}
             >
-              <Text style={[styles.tabText, selectedPlane === pl && styles.tabTextActive]}>
-                {pl}
+              <Text
+                style={[
+                  styles.tabText,
+                  active && { color: pl.color },
+                ]}
+              >
+                Plano {pl.key}
               </Text>
             </TouchableOpacity>
-          ))}
-        </View>
+          );
+        })}
       </View>
 
-      <View style={styles.body}>
+      <View style={[styles.body, isCompact && styles.bodyCompact]}>
         <Svg width={size} height={size}>
           <Rect
             x={pad}
             y={pad}
             width={plotW}
             height={plotH}
-            fill="#070B14"
-            stroke="#334155"
+            fill={COLORS.surfaceInset}
+            stroke={COLORS.borderStrong}
             strokeWidth={1}
           />
           {polygons}
@@ -112,7 +131,7 @@ export function Projection2DCard({
               y1={pad}
               x2={zeroU}
               y2={pad + plotH}
-              stroke="#64748B"
+              stroke={COLORS.textSubtle}
               strokeWidth={1}
               strokeDasharray="3,3"
             />
@@ -123,18 +142,18 @@ export function Projection2DCard({
               y1={zeroV}
               x2={pad + plotW}
               y2={zeroV}
-              stroke="#64748B"
+              stroke={COLORS.textSubtle}
               strokeWidth={1}
               strokeDasharray="3,3"
             />
           )}
-          <SvgText x={pad + plotW / 2} y={size - 6} fill="#94A3B8" fontSize="11" textAnchor="middle">
+          <SvgText x={pad + plotW / 2} y={size - 6} fill={COLORS.textMuted} fontSize="11" textAnchor="middle">
             {data.uLabel} ∈ [{data.uMin.toFixed(1)}, {data.uMax.toFixed(1)}]
           </SvgText>
           <SvgText
             x={11}
             y={pad + plotH / 2}
-            fill="#94A3B8"
+            fill={COLORS.textMuted}
             fontSize="11"
             textAnchor="middle"
             transform={`rotate(-90, 11, ${pad + plotH / 2})`}
@@ -144,12 +163,13 @@ export function Projection2DCard({
         </Svg>
 
         <View style={styles.infoCol}>
-          <Text style={styles.infoLabel}>Plano {selectedPlane}</Text>
-          <Text style={styles.infoStat}>
-            Área sombra ≈ {data.areaEstimate.toFixed(2)} u²
+          <Text style={[styles.infoStat, { color: fillColor }]}>
+            {data.areaEstimate > 0
+              ? `Área sombra ≈ ${data.areaEstimate.toFixed(2)} u²`
+              : 'Sin sombra en este plano'}
           </Text>
           <Text style={styles.infoHint}>
-            Lee aquí los límites de {data.uLabel} y {data.vLabel} para plantear tu integral doble o los dos límites exteriores de la triple.
+            Usa esta sombra para leer los límites de {data.uLabel} y {data.vLabel} al plantear tu integral doble o los dos límites exteriores de la triple.
           </Text>
         </View>
       </View>
@@ -159,68 +179,60 @@ export function Projection2DCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#0F172A',
-    borderRadius: 14,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: COLORS.border,
     padding: 12,
     marginBottom: 12,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
   title: {
-    color: '#F8FAFC',
-    fontSize: 13,
+    color: COLORS.text,
+    fontSize: 14,
     fontWeight: '700',
+    marginBottom: 8,
   },
   tabs: {
     flexDirection: 'row',
     gap: 6,
+    marginBottom: 10,
   },
   tab: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: '#1E293B',
-  },
-  tabActive: {
-    backgroundColor: '#0284C7',
+    flex: 1,
+    minHeight: 36,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   tabText: {
-    color: '#94A3B8',
+    color: COLORS.textMuted,
     fontSize: 12,
     fontWeight: '700',
-  },
-  tabTextActive: {
-    color: '#FFFFFF',
   },
   body: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
+  bodyCompact: {
+    flexDirection: 'column',
+    alignItems: 'center',
+  },
   infoCol: {
     flex: 1,
   },
-  infoLabel: {
-    color: '#38BDF8',
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
   infoStat: {
-    color: '#E2E8F0',
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: 6,
+    fontSize: 14,
+    fontWeight: '800',
+    marginBottom: 4,
+    fontVariant: ['tabular-nums'],
   },
   infoHint: {
-    color: '#94A3B8',
+    color: COLORS.textMuted,
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
   },
 });

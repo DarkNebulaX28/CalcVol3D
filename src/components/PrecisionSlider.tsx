@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { COLORS, RADII } from '../theme/tokens';
 
 interface PrecisionSliderProps {
   min: number;
@@ -25,7 +26,7 @@ export function PrecisionSlider({
   value,
   step = 0.05,
   label,
-  accentColor = '#FB923C',
+  accentColor = COLORS.slice,
   onChange,
   onInteractChange,
 }: PrecisionSliderProps) {
@@ -53,9 +54,16 @@ export function PrecisionSlider({
         onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: () => true,
         onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: () => {
+        onPanResponderGrant: (evt) => {
           onInteractRef.current?.(true);
-          startValRef.current = boundsRef.current.value;
+          // Tap-to-seek directly on the track
+          const w = Math.max(40, trackWidthRef.current);
+          const locX = Math.max(0, Math.min(w, evt.nativeEvent.locationX));
+          const span = boundsRef.current.max - boundsRef.current.min;
+          const tapped = boundsRef.current.min + (locX / w) * span;
+          const snapped = clampAndSnap(tapped);
+          startValRef.current = snapped;
+          onChangeRef.current(snapped);
         },
         onPanResponderMove: (_evt, gestureState) => {
           const w = Math.max(40, trackWidthRef.current);
@@ -74,7 +82,7 @@ export function PrecisionSlider({
   );
 
   const ratio = max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
-  const thumbLeft = ratio * Math.max(0, trackWidth - 22);
+  const thumbLeft = ratio * Math.max(0, trackWidth - 24);
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
@@ -89,13 +97,16 @@ export function PrecisionSlider({
       <View style={styles.topRow}>
         <Text style={styles.label}>{label}</Text>
         <View style={[styles.badge, { borderColor: accentColor }]}>
-          <Text style={[styles.badgeText, { color: accentColor }]}>{value.toFixed(2)}</Text>
+          <Text style={[styles.badgeText, { color: accentColor }]}>
+            {value.toFixed(2)}
+          </Text>
         </View>
       </View>
 
       <View style={styles.sliderRow}>
         <TouchableOpacity
           style={styles.fineBtn}
+          hitSlop={4}
           onPress={() => onChange(clampAndSnap(value - step * 2))}
         >
           <Text style={styles.fineBtnText}>−</Text>
@@ -114,6 +125,7 @@ export function PrecisionSlider({
             ]}
           />
           <View
+            pointerEvents="none"
             style={[
               styles.thumb,
               { left: thumbLeft, borderColor: accentColor },
@@ -123,6 +135,7 @@ export function PrecisionSlider({
 
         <TouchableOpacity
           style={styles.fineBtn}
+          hitSlop={4}
           onPress={() => onChange(clampAndSnap(value + step * 2))}
         >
           <Text style={styles.fineBtnText}>+</Text>
@@ -148,20 +161,21 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   label: {
-    color: '#CBD5E1',
+    color: COLORS.textSecondary,
     fontSize: 12,
     fontWeight: '700',
   },
   badge: {
-    backgroundColor: '#070B14',
-    borderRadius: 7,
+    backgroundColor: COLORS.surfaceInset,
+    borderRadius: RADII.sm,
     borderWidth: 1,
-    paddingHorizontal: 9,
-    paddingVertical: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
   },
   badgeText: {
     fontSize: 13,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   sliderRow: {
     flexDirection: 'row',
@@ -169,30 +183,30 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   fineBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: '#1E293B',
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   fineBtnText: {
-    color: '#F8FAFC',
-    fontSize: 16,
+    color: COLORS.text,
+    fontSize: 18,
     fontWeight: '700',
   },
   trackArea: {
     flex: 1,
-    height: 34,
+    height: 40,
     justifyContent: 'center',
     position: 'relative',
   },
   trackBg: {
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#1E293B',
+    backgroundColor: COLORS.border,
   },
   trackFill: {
     position: 'absolute',
@@ -202,21 +216,22 @@ const styles = StyleSheet.create({
   },
   thumb: {
     position: 'absolute',
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#F8FAFC',
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORS.text,
     borderWidth: 3,
   },
   minMaxRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingHorizontal: 38,
+    paddingHorizontal: 48,
     marginTop: 2,
   },
   minMaxText: {
-    color: '#64748B',
-    fontSize: 10,
+    color: COLORS.textSubtle,
+    fontSize: 11,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 });

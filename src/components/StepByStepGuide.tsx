@@ -1,13 +1,20 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { IntegralStep } from '../domains/IntegralCalculus';
+import { formatMathPretty } from '../domains/MathParser';
+import { COLORS, MATH_FONT, RADII } from '../theme/tokens';
 
 interface StepByStepGuideProps {
   steps: IntegralStep[];
+  defaultExpanded?: boolean;
 }
 
-export function StepByStepGuide({ steps }: StepByStepGuideProps) {
-  const [expanded, setExpanded] = useState(true);
+export function StepByStepGuide({
+  steps,
+  defaultExpanded = false,
+}: StepByStepGuideProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   if (steps.length === 0) return null;
 
@@ -19,7 +26,14 @@ export function StepByStepGuide({ steps }: StepByStepGuideProps) {
         activeOpacity={0.75}
       >
         <Text style={styles.title}>Guía paso a paso ({steps.length} pasos)</Text>
-        <Text style={styles.toggle}>{expanded ? 'Ocultar ▲' : 'Mostrar ▼'}</Text>
+        <View style={styles.toggleRow}>
+          <Text style={styles.toggle}>{expanded ? 'Ocultar' : 'Ver pasos'}</Text>
+          <Ionicons
+            name={expanded ? 'chevron-up' : 'chevron-down'}
+            size={16}
+            color={COLORS.primary}
+          />
+        </View>
       </TouchableOpacity>
 
       {expanded &&
@@ -31,7 +45,9 @@ export function StepByStepGuide({ steps }: StepByStepGuideProps) {
               </View>
               <Text style={styles.stepTitle}>{step.title}</Text>
             </View>
-            <Text style={styles.formula}>{step.formula}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <Text style={styles.formula}>{formatMathPretty(step.formula)}</Text>
+            </ScrollView>
             <Text style={styles.explanation}>{step.explanation}</Text>
           </View>
         ))}
@@ -41,10 +57,10 @@ export function StepByStepGuide({ steps }: StepByStepGuideProps) {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#0F172A',
-    borderRadius: 14,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: COLORS.border,
     padding: 12,
     marginBottom: 16,
   },
@@ -52,25 +68,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    minHeight: 36,
   },
   title: {
-    color: '#F8FAFC',
+    color: COLORS.text,
     fontSize: 15,
     fontWeight: '700',
   },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   toggle: {
-    color: '#38BDF8',
+    color: COLORS.primary,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   stepCard: {
-    backgroundColor: '#090E1A',
-    borderRadius: 10,
+    backgroundColor: COLORS.surfaceInset,
+    borderRadius: RADII.md,
     padding: 10,
-    marginTop: 8,
+    marginTop: 10,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: COLORS.border,
   },
   stepHeader: {
     flexDirection: 'row',
@@ -79,10 +100,10 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   badge: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#0284C7',
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: COLORS.primaryBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -92,24 +113,25 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   stepTitle: {
-    color: '#E2E8F0',
+    color: COLORS.text,
     fontSize: 13,
     fontWeight: '700',
     flex: 1,
   },
   formula: {
-    color: '#38BDF8',
+    color: COLORS.primary,
     fontSize: 13,
     fontWeight: '600',
-    backgroundColor: '#0F172A',
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 6,
+    fontFamily: MATH_FONT,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.sm,
     marginBottom: 6,
   },
   explanation: {
-    color: '#94A3B8',
+    color: COLORS.textMuted,
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
   },
 });

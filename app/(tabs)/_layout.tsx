@@ -1,32 +1,41 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import React from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { COLORS } from '../../src/theme/tokens';
 
 export default function TabLayout() {
+  const insets = useSafeAreaInsets();
+
   return (
     <Tabs
       screenOptions={{
-        headerStyle: { backgroundColor: '#0B1120' },
-        headerTintColor: '#F8FAFC',
-        headerTitleStyle: { fontWeight: '700', fontSize: 17 },
+        headerStyle: { backgroundColor: COLORS.surface },
+        headerTintColor: COLORS.text,
+        headerTitleStyle: { fontWeight: '800', fontSize: 17 },
         tabBarStyle: {
-          backgroundColor: '#0B1120',
-          borderTopColor: '#1E293B',
-          height: 62,
-          paddingBottom: 8,
+          backgroundColor: COLORS.surface,
+          borderTopColor: COLORS.border,
+          height: 58 + insets.bottom,
+          paddingBottom: Math.max(8, insets.bottom),
           paddingTop: 6,
         },
-        tabBarActiveTintColor: '#38BDF8',
-        tabBarInactiveTintColor: '#64748B',
+        tabBarActiveTintColor: COLORS.primary,
+        tabBarInactiveTintColor: COLORS.textSubtle,
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
           title: 'Sólido 3D',
-          headerTitle: 'CalcVol 3D · Constructor de Sólidos',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="cube-outline" size={size} color={String(color)} />
+          headerTitle: 'CalcVol 3D',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'cube' : 'cube-outline'}
+              size={size}
+              color={String(color)}
+            />
           ),
         }}
       />
@@ -35,8 +44,12 @@ export default function TabLayout() {
         options={{
           title: 'Integrales',
           headerTitle: 'Integrales Dobles y Triples',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calculator-outline" size={size} color={String(color)} />
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'calculator' : 'calculator-outline'}
+              size={size}
+              color={String(color)}
+            />
           ),
         }}
       />
@@ -44,9 +57,13 @@ export default function TabLayout() {
         name="library"
         options={{
           title: 'Biblioteca',
-          headerTitle: 'Biblioteca de Sólidos Clásicos',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="book-outline" size={size} color={String(color)} />
+          headerTitle: 'Sólidos Clásicos',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'book' : 'book-outline'}
+              size={size}
+              color={String(color)}
+            />
           ),
         }}
       />
@@ -54,9 +71,13 @@ export default function TabLayout() {
         name="practice"
         options={{
           title: 'Práctica',
-          headerTitle: 'Modo Práctica de Límites',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="school-outline" size={size} color={String(color)} />
+          headerTitle: 'Práctica de Límites',
+          tabBarIcon: ({ color, size, focused }) => (
+            <Ionicons
+              name={focused ? 'school' : 'school-outline'}
+              size={size}
+              color={String(color)}
+            />
           ),
         }}
       />

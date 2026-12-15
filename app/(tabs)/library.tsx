@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
@@ -8,25 +9,32 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { TactilePressable } from '../../src/components/TactilePressable';
 import { CoordinateSystem } from '../../src/domains/IntegralCalculus';
+import { formatMathPretty } from '../../src/domains/MathParser';
 import { SOLID_EXERCISES_CATALOG, SolidExercise } from '../../src/domains/StudyExercises';
 import { useWorkspace } from '../../src/state/WorkspaceContext';
+import { CATEGORY_LABELS, COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
 
 type FilterType = 'all' | CoordinateSystem;
 
-const FILTERS: Array<{ key: FilterType; label: string }> = [
-  { key: 'all', label: 'Todos (12)' },
-  { key: 'cartesian', label: 'Cartesianas' },
-  { key: 'cylindrical', label: 'Cilíndricas' },
-  { key: 'spherical', label: 'Esféricas' },
-];
-
 export default function LibraryScreen() {
   const router = useRouter();
-  const { loadExerciseIntoStudio, loadExerciseIntoIntegral, completedExerciseIds } =
-    useWorkspace();
+  const {
+    loadExerciseIntoStudio,
+    loadExerciseIntoIntegral,
+    openExerciseInPractice,
+    completedExerciseIds,
+  } = useWorkspace();
   const [filter, setFilter] = useState<FilterType>('all');
   const [search, setSearch] = useState('');
+
+  const filters: Array<{ key: FilterType; label: string }> = [
+    { key: 'all', label: `Todos (${SOLID_EXERCISES_CATALOG.length})` },
+    { key: 'cartesian', label: 'Cartesianas' },
+    { key: 'cylindrical', label: 'Cilíndricas' },
+    { key: 'spherical', label: 'Esféricas' },
+  ];
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -50,17 +58,12 @@ export default function LibraryScreen() {
           <View style={styles.badges}>
             {isDone && (
               <View style={styles.doneBadge}>
-                <Text style={styles.doneText}>✓ Resuelto</Text>
+                <Ionicons name="checkmark-circle" size={13} color={COLORS.success} />
+                <Text style={styles.doneText}>Resuelto</Text>
               </View>
             )}
             <View style={styles.catBadge}>
-              <Text style={styles.catText}>
-                {item.category === 'cartesian'
-                  ? 'Cartesiana'
-                  : item.category === 'cylindrical'
-                    ? 'Cilíndrica'
-                    : 'Esférica'}
-              </Text>
+              <Text style={styles.catText}>{CATEGORY_LABELS[item.category]}</Text>
             </View>
           </View>
         </View>
@@ -71,34 +74,51 @@ export default function LibraryScreen() {
           {item.equations.map((eq, i) => (
             <View key={i} style={styles.eqPill}>
               <View style={[styles.dot, { backgroundColor: eq.color }]} />
-              <Text style={styles.eqText}>{eq.expr}</Text>
+              <Text style={styles.eqText}>{formatMathPretty(eq.expr)}</Text>
             </View>
           ))}
         </View>
 
         <View style={styles.footer}>
           <Text style={styles.volText}>
-            Volumen exacto: <Text style={styles.volHighlight}>{item.exactVolumeLabel}</Text>
+            Volumen exacto:{' '}
+            <Text style={styles.volHighlight}>{item.exactVolumeLabel}</Text>
           </Text>
           <View style={styles.actions}>
-            <TouchableOpacity
+            <TactilePressable
               style={styles.btnPrimary}
               onPress={() => {
                 loadExerciseIntoStudio(item);
                 router.push('/(tabs)');
               }}
             >
-              <Text style={styles.btnPrimaryText}>Explorar 3D</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
+              <Ionicons name="cube-outline" size={15} color="#FFFFFF" />
+              <Text style={styles.btnPrimaryText}>3D</Text>
+            </TactilePressable>
+
+            <TactilePressable
               style={styles.btnSecondary}
               onPress={() => {
                 loadExerciseIntoIntegral(item);
                 router.push('/(tabs)/integrals');
               }}
             >
-              <Text style={styles.btnSecondaryText}>Ver Integral</Text>
-            </TouchableOpacity>
+              <Ionicons name="calculator-outline" size={15} color={COLORS.primary} />
+              <Text style={styles.btnSecondaryText}>Integral</Text>
+            </TactilePressable>
+
+            <TactilePressable
+              style={styles.btnSecondary}
+              onPress={() => {
+                openExerciseInPractice(item.id);
+                router.push('/(tabs)/practice');
+              }}
+            >
+              <Ionicons name="school-outline" size={15} color={COLORS.success} />
+              <Text style={[styles.btnSecondaryText, { color: COLORS.success }]}>
+                Practicar
+              </Text>
+            </TactilePressable>
           </View>
         </View>
       </View>
@@ -108,15 +128,24 @@ export default function LibraryScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.topControls}>
-        <TextInput
-          style={styles.searchInput}
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Buscar sólido (ej. paraboloide, cono, Steinmetz)..."
-          placeholderTextColor="#64748B"
-        />
+        <View style={styles.searchBox}>
+          <Ionicons name="search-outline" size={17} color={COLORS.textMuted} />
+          <TextInput
+            style={styles.searchInput}
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Buscar sólido (ej. paraboloide, cono, Steinmetz)..."
+            placeholderTextColor={COLORS.textSubtle}
+          />
+          {search.length > 0 && (
+            <TouchableOpacity onPress={() => setSearch('')} hitSlop={6}>
+              <Ionicons name="close-circle" size={18} color={COLORS.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
+
         <View style={styles.filterRow}>
-          {FILTERS.map((f) => (
+          {filters.map((f) => (
             <TouchableOpacity
               key={f.key}
               style={[styles.filterChip, filter === f.key && styles.filterActive]}
@@ -141,7 +170,22 @@ export default function LibraryScreen() {
         renderItem={renderItem}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
-          <Text style={styles.empty}>No se encontraron sólidos con ese filtro.</Text>
+          <View style={styles.emptyBox}>
+            <Ionicons name="search-outline" size={32} color={COLORS.textSubtle} />
+            <Text style={styles.emptyTitle}>Sin coincidencias</Text>
+            <Text style={styles.emptySub}>
+              No encontramos sólidos con ese nombre o sistema.
+            </Text>
+            <TactilePressable
+              style={styles.resetFilterBtn}
+              onPress={() => {
+                setSearch('');
+                setFilter('all');
+              }}
+            >
+              <Text style={styles.resetFilterText}>Limpiar filtros</Text>
+            </TactilePressable>
+          </View>
         }
       />
     </View>
@@ -151,39 +195,50 @@ export default function LibraryScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#090E1A',
+    backgroundColor: COLORS.bg,
   },
   topControls: {
     padding: 14,
     paddingBottom: 6,
   },
-  searchInput: {
-    backgroundColor: '#0F172A',
-    borderRadius: 10,
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.md,
     borderWidth: 1,
-    borderColor: '#1E293B',
-    color: '#F8FAFC',
+    borderColor: COLORS.borderStrong,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13,
+    minHeight: 44,
     marginBottom: 10,
+  },
+  searchInput: {
+    flex: 1,
+    color: COLORS.text,
+    fontSize: 13,
+    paddingVertical: 6,
   },
   filterRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 7,
   },
   filterChip: {
-    backgroundColor: '#1E293B',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 13,
+    minHeight: 36,
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
   },
   filterActive: {
-    backgroundColor: '#0284C7',
+    backgroundColor: COLORS.primaryBg,
+    borderColor: COLORS.primary,
   },
   filterText: {
-    color: '#94A3B8',
+    color: COLORS.textSecondary,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -192,15 +247,15 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: 14,
-    paddingTop: 6,
+    paddingTop: 8,
     paddingBottom: 28,
     gap: 12,
   },
   card: {
-    backgroundColor: '#0F172A',
-    borderRadius: 14,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: COLORS.border,
     padding: 14,
   },
   cardHeader: {
@@ -211,7 +266,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   title: {
-    color: '#F8FAFC',
+    color: COLORS.text,
     fontSize: 16,
     fontWeight: '800',
     flex: 1,
@@ -221,31 +276,36 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   catBadge: {
-    backgroundColor: '#1E293B',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    backgroundColor: COLORS.surfaceElevated,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
   },
   catText: {
-    color: '#93C5FD',
+    color: COLORS.primary,
     fontSize: 11,
     fontWeight: '700',
   },
   doneBadge: {
-    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(52, 211, 153, 0.14)',
     paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingVertical: 4,
+    borderRadius: RADII.sm,
   },
   doneText: {
-    color: '#34D399',
+    color: COLORS.success,
     fontSize: 11,
     fontWeight: '700',
   },
   prompt: {
-    color: '#CBD5E1',
+    color: COLORS.textSecondary,
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 19,
     marginBottom: 10,
   },
   eqList: {
@@ -258,12 +318,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#090E1A',
-    borderRadius: 8,
+    backgroundColor: COLORS.surfaceInset,
+    borderRadius: RADII.sm,
     paddingHorizontal: 9,
     paddingVertical: 5,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: COLORS.border,
   },
   dot: {
     width: 8,
@@ -271,23 +331,25 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   eqText: {
-    color: '#E2E8F0',
+    color: COLORS.text,
     fontSize: 12,
     fontWeight: '600',
+    fontFamily: MATH_FONT,
   },
   footer: {
     borderTopWidth: 1,
-    borderTopColor: '#1E293B',
+    borderTopColor: COLORS.border,
     paddingTop: 10,
-    gap: 8,
+    gap: 10,
   },
   volText: {
-    color: '#94A3B8',
+    color: COLORS.textMuted,
     fontSize: 13,
   },
   volHighlight: {
-    color: '#34D399',
+    color: COLORS.success,
     fontWeight: '800',
+    fontFamily: MATH_FONT,
   },
   actions: {
     flexDirection: 'row',
@@ -295,10 +357,13 @@ const styles = StyleSheet.create({
   },
   btnPrimary: {
     flex: 1,
-    backgroundColor: '#0284C7',
-    borderRadius: 9,
-    paddingVertical: 9,
+    flexDirection: 'row',
+    gap: 5,
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADII.sm,
+    minHeight: 40,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   btnPrimaryText: {
     color: '#FFFFFF',
@@ -307,21 +372,48 @@ const styles = StyleSheet.create({
   },
   btnSecondary: {
     flex: 1,
-    backgroundColor: '#1E293B',
-    borderRadius: 9,
-    paddingVertical: 9,
+    flexDirection: 'row',
+    gap: 5,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.sm,
+    minHeight: 40,
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: COLORS.borderStrong,
   },
   btnSecondaryText: {
-    color: '#93C5FD',
-    fontSize: 13,
+    color: COLORS.primary,
+    fontSize: 12,
     fontWeight: '700',
   },
-  empty: {
-    color: '#64748B',
+  emptyBox: {
+    alignItems: 'center',
+    paddingVertical: 44,
+    paddingHorizontal: 20,
+    gap: 8,
+  },
+  emptyTitle: {
+    color: COLORS.text,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  emptySub: {
+    color: COLORS.textMuted,
+    fontSize: 13,
     textAlign: 'center',
-    marginTop: 40,
+  },
+  resetFilterBtn: {
+    marginTop: 6,
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADII.sm,
+    paddingHorizontal: 16,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  resetFilterText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

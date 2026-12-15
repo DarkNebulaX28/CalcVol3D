@@ -1,127 +1,191 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { IntegralResult, IntegralSpec } from '../domains/IntegralCalculus';
+import { formatMathPretty } from '../domains/MathParser';
+import { COLORS, MATH_FONT, RADII } from '../theme/tokens';
+
+export type FormulaFieldKey =
+  | 'outerMin'
+  | 'outerMax'
+  | 'middleMin'
+  | 'middleMax'
+  | 'innerMin'
+  | 'innerMax'
+  | 'integrand';
 
 interface IntegralFormulaCardProps {
   spec: IntegralSpec;
-  result: IntegralResult;
+  result?: IntegralResult;
+  hideResult?: boolean;
+  activeField?: FormulaFieldKey;
+  onSelectField?: (field: FormulaFieldKey) => void;
 }
 
-function pretty(s: string): string {
-  return s
-    .replaceAll('theta', 'θ')
-    .replaceAll('rho', 'ρ')
-    .replaceAll('phi', 'φ')
-    .replaceAll('pi', 'π');
-}
-
-export function IntegralFormulaCard({ spec, result }: IntegralFormulaCardProps) {
+export function IntegralFormulaCard({
+  spec,
+  result,
+  hideResult = false,
+  activeField,
+  onSelectField,
+}: IntegralFormulaCardProps) {
   const { limits, dimension, integrand, order } = spec;
-  const diffStr = pretty(order.replaceAll('_', ' '));
-  const jac = result.jacobianExpression === '1' ? '' : result.jacobianExpression;
+  const diffStr = formatMathPretty(order.replaceAll('_', ' '));
+  const jac =
+    result && result.jacobianExpression !== '1'
+      ? formatMathPretty(result.jacobianExpression)
+      : '';
+
+  const renderBound = (field: FormulaFieldKey, rawVal: string, accent: string) => {
+    const isFocused = activeField === field;
+    const text = rawVal.trim() ? formatMathPretty(rawVal) : '?';
+    if (!onSelectField) {
+      return <Text style={[styles.boundText, { color: accent }]}>{text}</Text>;
+    }
+    return (
+      <TouchableOpacity
+        style={[
+          styles.boundTouch,
+          isFocused && { borderColor: accent, backgroundColor: `${accent}22` },
+        ]}
+        onPress={() => onSelectField(field)}
+      >
+        <Text style={[styles.boundText, { color: accent }]}>{text}</Text>
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <View style={styles.card}>
-      <Text style={styles.caption}>Integral planteada</Text>
+      <Text style={styles.caption}>
+        {hideResult ? 'Vista previa de tu integral' : 'Integral planteada'}
+      </Text>
 
-      <View style={styles.formulaRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.formulaRow}
+      >
         <View style={styles.intBlock}>
-          <Text style={styles.boundText}>{pretty(limits.outerMax)}</Text>
+          {renderBound('outerMax', limits.outerMax, COLORS.primary)}
           <Text style={styles.intSymbol}>∫</Text>
-          <Text style={styles.boundText}>{pretty(limits.outerMin)}</Text>
+          {renderBound('outerMin', limits.outerMin, COLORS.primary)}
         </View>
 
         <View style={styles.intBlock}>
-          <Text style={styles.boundText}>{pretty(limits.middleMax)}</Text>
+          {renderBound('middleMax', limits.middleMax, COLORS.purple)}
           <Text style={styles.intSymbol}>∫</Text>
-          <Text style={styles.boundText}>{pretty(limits.middleMin)}</Text>
+          {renderBound('middleMin', limits.middleMin, COLORS.purple)}
         </View>
 
         {dimension === 'triple' && (
           <View style={styles.intBlock}>
-            <Text style={styles.boundText}>{pretty(limits.innerMax ?? '1')}</Text>
+            {renderBound('innerMax', limits.innerMax ?? '', COLORS.success)}
             <Text style={styles.intSymbol}>∫</Text>
-            <Text style={styles.boundText}>{pretty(limits.innerMin ?? '0')}</Text>
+            {renderBound('innerMin', limits.innerMin ?? '', COLORS.success)}
           </View>
         )}
 
-        <View style={styles.integrandWrap}>
-          <Text style={styles.integrandText}>({pretty(integrand || '1')})</Text>
+        <TouchableOpacity
+          activeOpacity={onSelectField ? 0.75 : 1}
+          onPress={() => onSelectField?.('integrand')}
+          style={[
+            styles.integrandWrap,
+            activeField === 'integrand' && styles.integrandActive,
+          ]}
+        >
+          <Text style={styles.integrandText}>
+            ({formatMathPretty(integrand || '1')})
+          </Text>
           {jac !== '' && (
             <View style={styles.jacBadge}>
               <Text style={styles.jacText}>· {jac}</Text>
             </View>
           )}
           <Text style={styles.diffText}> {diffStr}</Text>
-        </View>
-      </View>
+        </TouchableOpacity>
+      </ScrollView>
 
-      {result.isValid ? (
-        <View style={styles.resultBox}>
-          <View>
-            <Text style={styles.resultLabel}>Valor numérico</Text>
-            <Text style={styles.resultValue}>{result.value.toFixed(5)}</Text>
-          </View>
-          {result.formattedExactHint && (
-            <View style={styles.hintPill}>
-              <Text style={styles.hintPillText}>{result.formattedExactHint}</Text>
+      {!hideResult && result && (
+        <>
+          {result.isValid ? (
+            <View style={styles.resultBox}>
+              <View>
+                <Text style={styles.resultLabel}>Valor numérico</Text>
+                <Text style={styles.resultValue}>{result.value.toFixed(5)}</Text>
+              </View>
+              {result.formattedExactHint && (
+                <View style={styles.hintPill}>
+                  <Text style={styles.hintPillText}>{result.formattedExactHint}</Text>
+                </View>
+              )}
+            </View>
+          ) : (
+            <View style={styles.errorBox}>
+              <Ionicons name="alert-circle-outline" size={16} color={COLORS.dangerText} />
+              <Text style={styles.errorText}>{result.error}</Text>
             </View>
           )}
-        </View>
-      ) : (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{result.error}</Text>
-        </View>
-      )}
 
-      {result.warnings.map((w, idx) => (
-        <Text key={idx} style={styles.warningText}>
-          ⚠ {w}
-        </Text>
-      ))}
+          {result.warnings.map((w, idx) => (
+            <View key={idx} style={styles.warningRow}>
+              <Ionicons name="warning-outline" size={14} color={COLORS.warning} />
+              <Text style={styles.warningText}>{w}</Text>
+            </View>
+          ))}
+        </>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#0F172A',
-    borderRadius: 14,
+    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: '#1E293B',
-    padding: 14,
-    marginBottom: 12,
+    borderColor: COLORS.borderStrong,
+    padding: 12,
+    marginBottom: 10,
   },
   caption: {
-    color: '#94A3B8',
-    fontSize: 11,
+    color: COLORS.textMuted,
+    fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginBottom: 10,
+    letterSpacing: 0.5,
+    marginBottom: 8,
   },
   formulaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    backgroundColor: '#090E1A',
-    borderRadius: 10,
-    padding: 12,
+    gap: 10,
+    backgroundColor: COLORS.surfaceInset,
+    borderRadius: RADII.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: COLORS.border,
+    minWidth: '100%',
   },
   intBlock: {
     alignItems: 'center',
-    minWidth: 28,
+    minWidth: 32,
+  },
+  boundTouch: {
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   boundText: {
-    color: '#38BDF8',
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '700',
+    fontFamily: MATH_FONT,
   },
   intSymbol: {
-    color: '#F8FAFC',
+    color: COLORS.text,
     fontSize: 28,
     lineHeight: 30,
     fontWeight: '300',
@@ -129,13 +193,22 @@ const styles = StyleSheet.create({
   integrandWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     marginLeft: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  integrandActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: 'rgba(56, 189, 248, 0.1)',
   },
   integrandText: {
-    color: '#F8FAFC',
+    color: COLORS.text,
     fontSize: 16,
     fontWeight: '600',
+    fontFamily: MATH_FONT,
   },
   jacBadge: {
     backgroundColor: 'rgba(251, 191, 36, 0.16)',
@@ -147,63 +220,77 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(251, 191, 36, 0.45)',
   },
   jacText: {
-    color: '#FBBF24',
+    color: COLORS.warning,
     fontSize: 14,
     fontWeight: '700',
+    fontFamily: MATH_FONT,
   },
   diffText: {
-    color: '#94A3B8',
+    color: COLORS.textMuted,
     fontSize: 15,
     fontWeight: '600',
+    fontFamily: MATH_FONT,
   },
   resultBox: {
-    marginTop: 12,
+    marginTop: 10,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
-    borderRadius: 10,
+    backgroundColor: 'rgba(4, 120, 87, 0.16)',
+    borderRadius: RADII.md,
     padding: 12,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.35)',
+    borderColor: 'rgba(52, 211, 153, 0.4)',
   },
   resultLabel: {
-    color: '#6EE7B7',
-    fontSize: 11,
+    color: COLORS.success,
+    fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
   },
   resultValue: {
-    color: '#ECFDF5',
+    color: COLORS.text,
     fontSize: 22,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   hintPill: {
-    backgroundColor: '#065F46',
+    backgroundColor: COLORS.successBg,
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: RADII.pill,
   },
   hintPillText: {
-    color: '#D1FAE5',
-    fontSize: 16,
+    color: '#FFFFFF',
+    fontSize: 15,
     fontWeight: '800',
+    fontFamily: MATH_FONT,
   },
   errorBox: {
     marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderRadius: 8,
+    borderRadius: RADII.sm,
     padding: 10,
     borderWidth: 1,
     borderColor: 'rgba(239, 68, 68, 0.4)',
   },
   errorText: {
-    color: '#FCA5A5',
-    fontSize: 13,
+    color: COLORS.dangerText,
+    fontSize: 12,
+    flex: 1,
+  },
+  warningRow: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   warningText: {
-    marginTop: 8,
-    color: '#FBBF24',
+    color: COLORS.warning,
     fontSize: 12,
+    flex: 1,
   },
 });
