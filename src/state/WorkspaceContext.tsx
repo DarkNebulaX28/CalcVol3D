@@ -1,6 +1,20 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { IntegralSpec } from '../domains/IntegralCalculus';
-import { MathParseError, parseConstraint, ParsedConstraint } from '../domains/MathParser';
+import {
+  formatMathPretty,
+  MathParseError,
+  parseConstraints,
+  ParsedConstraint,
+  ParsedInputResult,
+} from '../domains/MathParser';
 import {
   BoundingBox3D,
   buildSolidFromConstraints,
@@ -15,12 +29,25 @@ import {
 import { SOLID_EXERCISES_CATALOG, SolidExercise } from '../domains/StudyExercises';
 import { loadCompletedExercises, saveCompletedExercises } from './progressStorage';
 
+export type SideMode = '<=' | '>=' | '=';
+
 export interface EquationItem {
   id: string;
   expr: string;
   color: string;
   enabled: boolean;
   label?: string;
+  sideMode?: SideMode;
+}
+
+export interface ParsedEquationEntry {
+  item: EquationItem;
+  parsed: ParsedConstraint | null;
+  constraints: ParsedConstraint[];
+  result: ParsedInputResult | null;
+  pretty: string;
+  autoLabel: string | null;
+  error: string | null;
 }
 
 export type MeshQuality = 'fast' | 'high' | 'ultra';
@@ -46,7 +73,6 @@ const QUALITY_RESOLUTION: Record<MeshQuality, number> = {
 };
 
 const DEFAULT_EXERCISE = SOLID_EXERCISES_CATALOG[0];
-
 const PALETTE = ['#38BDF8', '#34D399', '#A78BFA', '#F472B6', '#FBBF24', '#FB923C'];
 
 function makeEmptyProjection(plane: ProjectionPlane, uLabel: string, vLabel: string) {
@@ -68,9 +94,15 @@ function makeEmptyProjection(plane: ProjectionPlane, uLabel: string, vLabel: str
   };
 }
 
+interface Snapshot {
+  equations: EquationItem[];
+  firstOctant: boolean;
+  bounds: BoundingBox3D;
+}
+
 interface WorkspaceContextValue {
   equations: EquationItem[];
-  parsedEquations: Array<{ item: EquationItem; parsed: ParsedConstraint | null; error: string | null }>;
+  parsedEquations: ParsedEquationEntry[];
   firstOctant: boolean;
   bounds: BoundingBox3D;
   activeSource: 'equations' | 'integral';
@@ -80,10 +112,24 @@ interface WorkspaceContextValue {
   sliceData: SliceData | null;
   completedExerciseIds: string[];
   activeExerciseTitle: string | null;
-  addEquation: (expr?: string) => void;
+  practiceExerciseIndex: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  setPracticeExerciseIndex: (idx: number) => void;
+  openExerciseInPractice: (exerciseId: string) => void;
+  addEquation: (expr?: string, sideMode?: SideMode) => string;
+  commitNewEquation: (
+    raw: string,
+    sideMode?: SideMode
+  ) => { ok: boolean; id?: string; error?: string };
   updateEquation: (id: string, patch: Partial<EquationItem>) => void;
+  setEquationSide: (id: string, side: SideMode) => void;
+  duplicateEquation: (id: string) => void;
   removeEquation: (id: string) => void;
   toggleEquation: (id: string) => void;
+  clearEquations: () => void;
+  undo: () => void;
+  redo: () => void;
   setFirstOctant: (v: boolean) => void;
   setBounds: (b: BoundingBox3D) => void;
   applyDomainScale: (radius: number) => void;
@@ -99,31 +145,29 @@ interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
-  const [equations, setEquations] = useState<EquationItem[]>(
-    DEFAULT_EXERCISE.equations.map((eq, idx) => ({
-      id: `init-${idx}`,
-      expr: eq.expr,
-      color: eq.color,
-      enabled: true,
-      label: eq.label,
-    }))
-  );
-  // Debounced equations so rapid typing on mobile never stalls the 3D builder
-  const [debouncedEquations, setDebouncedEquations] = useState<EquationItem[]>(equations);
+  const initialEqs: EquationItem[] = DEFAULT_EXERCISE.equations.map((eq, idx) => ({
+    id: `init-${idx}`,
+    expr: eq.expr,
+    color: eq.color,
+    enabled: true,
+    label: eq.label,
+    sideMode: '<=',
+  }));
 
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedEquations(equations), 140);
-    return () => clearTimeout(t);
-  }, [equations]);
+  const [equations, setEquations] = useState<EquationItem[]>(initialEqs);
+  const [debouncedEquations, setDebouncedEquations] = useState<EquationItem[]>(initialEqs);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [firstOctant, setFirstOctant] = useState(DEFAULT_EXERCISE.firstOctant);
-  const [bounds, setBounds] = useState<BoundingBox3D>(DEFAULT_EXERCISE.bounds);
+  const [firstOctant, setFirstOctantState] = useState(DEFAULT_EXERCISE.firstOctant);
+  const [bounds, setBoundsState] = useState<BoundingBox3D>(DEFAULT_EXERCISE.bounds);
   const [activeSource, setActiveSource] = useState<'equations' | 'integral'>('equations');
   const [integralSpec, setIntegralSpec] = useState<IntegralSpec>(DEFAULT_EXERCISE.solutionIntegral);
   const [activeExerciseTitle, setActiveExerciseTitle] = useState<string | null>(
     DEFAULT_EXERCISE.title
   );
   const [completedExerciseIds, setCompletedExerciseIds] = useState<string[]>([]);
+  const [practiceExerciseIndex, setPracticeExerciseIndex] = useState(0);
+
   const [viewOptions, setViewOptions] = useState<ViewOptions>({
     showXY: true,
     showXZ: false,
@@ -138,26 +182,86 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     quality: 'high',
   });
 
-  useEffect(() => {
-    loadCompletedExercises().then(setCompletedExerciseIds);
+  // Bounded Undo/Redo history
+  const historyRef = useRef<{ past: Snapshot[]; future: Snapshot[]; lastPush: number }>({
+    past: [],
+    future: [],
+    lastPush: 0,
+  });
+  const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
+
+  const stateRef = useRef({ equations, firstOctant, bounds });
+  stateRef.current = { equations, firstOctant, bounds };
+
+  const pushHistory = useCallback((coalesce = false) => {
+    const now = Date.now();
+    const h = historyRef.current;
+    if (coalesce && h.past.length > 0 && now - h.lastPush < 650) {
+      h.lastPush = now;
+      h.future = [];
+      return;
+    }
+    const snap: Snapshot = {
+      equations: stateRef.current.equations.map((e) => ({ ...e })),
+      firstOctant: stateRef.current.firstOctant,
+      bounds: { ...stateRef.current.bounds },
+    };
+    h.past = [...h.past.slice(-24), snap];
+    h.future = [];
+    h.lastPush = now;
+    setHistoryMeta({ canUndo: h.past.length > 0, canRedo: false });
   }, []);
 
-  const parsedEquations = useMemo(() => {
+  const commitImmediate = useCallback((nextEqs: EquationItem[]) => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setEquations(nextEqs);
+    setDebouncedEquations(nextEqs);
+  }, []);
+
+  useEffect(() => {
+    loadCompletedExercises().then(setCompletedExerciseIds);
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    };
+  }, []);
+
+  const parsedEquations = useMemo<ParsedEquationEntry[]>(() => {
     return equations.map((item) => {
+      const pretty = formatMathPretty(item.expr);
       try {
-        const parsed = parseConstraint(item.expr, {
+        const result = parseConstraints(item.expr, {
           id: item.id,
           color: item.color,
           enabled: item.enabled,
           label: item.label,
+          defaultSide: item.sideMode ?? '=',
         });
-        return { item, parsed, error: null };
+        return {
+          item,
+          parsed: result.constraints[0] ?? null,
+          constraints: result.constraints,
+          result,
+          pretty: result.pretty,
+          autoLabel: item.label ?? result.surfaceLabel,
+          error: null,
+        };
       } catch (err) {
         const msg =
           err instanceof MathParseError
             ? err.message
             : 'Ecuación inválida. Revisa la sintaxis.';
-        return { item, parsed: null, error: msg };
+        return {
+          item,
+          parsed: null,
+          constraints: [],
+          result: null,
+          pretty,
+          autoLabel: item.label ?? null,
+          error: msg,
+        };
       }
     });
   }, [equations]);
@@ -166,14 +270,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     const out: ParsedConstraint[] = [];
     for (const item of debouncedEquations) {
       try {
-        out.push(
-          parseConstraint(item.expr, {
-            id: item.id,
-            color: item.color,
-            enabled: item.enabled,
-            label: item.label,
-          })
-        );
+        const res = parseConstraints(item.expr, {
+          id: item.id,
+          color: item.color,
+          enabled: item.enabled,
+          label: item.label,
+          defaultSide: item.sideMode ?? '=',
+        });
+        out.push(...res.constraints);
       } catch {
         // Ignore invalid equation while user is still typing
       }
@@ -239,84 +343,273 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     bounds,
   ]);
 
-  const addEquation = useCallback((expr = 'z >= 0') => {
-    setEquations((prev) => {
-      const color = PALETTE[prev.length % PALETTE.length];
-      return [
-        ...prev,
-        {
-          id: `eq-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          expr,
-          color,
-          enabled: true,
-        },
+  const addEquation = useCallback(
+    (expr = 'z = 4 - x^2 - y^2', sideMode: SideMode = '=') => {
+      pushHistory(false);
+      const id = `eq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const color = PALETTE[stateRef.current.equations.length % PALETTE.length];
+      const next = [
+        ...stateRef.current.equations,
+        { id, expr, color, enabled: true, sideMode },
       ];
-    });
-    setActiveSource('equations');
+      commitImmediate(next);
+      setActiveSource('equations');
+      setActiveExerciseTitle(null);
+      return id;
+    },
+    [commitImmediate, pushHistory]
+  );
+
+  const commitNewEquation = useCallback(
+    (raw: string, sideMode: SideMode = '=') => {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        return { ok: false, error: 'Escribe una ecuación o desigualdad.' };
+      }
+      try {
+        const res = parseConstraints(trimmed, { defaultSide: sideMode });
+        pushHistory(false);
+        const id = `eq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const color = PALETTE[stateRef.current.equations.length % PALETTE.length];
+        const next: EquationItem[] = [
+          ...stateRef.current.equations,
+          {
+            id,
+            expr: trimmed,
+            color,
+            enabled: true,
+            label: res.surfaceLabel,
+            sideMode:
+              res.kind === 'inequality'
+                ? (res.effectiveSide as SideMode)
+                : sideMode,
+          },
+        ];
+        commitImmediate(next);
+        setActiveSource('equations');
+        setActiveExerciseTitle(null);
+        return { ok: true, id };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof MathParseError
+              ? err.message
+              : 'Revisa la sintaxis de tu ecuación.',
+        };
+      }
+    },
+    [commitImmediate, pushHistory]
+  );
+
+  const updateEquation = useCallback(
+    (id: string, patch: Partial<EquationItem>) => {
+      pushHistory(true);
+      const next = stateRef.current.equations.map((e) =>
+        e.id === id ? { ...e, ...patch, label: patch.expr !== undefined ? undefined : e.label } : e
+      );
+      setEquations(next);
+      if (patch.expr !== undefined) {
+        if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = setTimeout(() => {
+          setDebouncedEquations(next);
+        }, 140);
+      } else {
+        setDebouncedEquations(next);
+      }
+      setActiveSource('equations');
+    },
+    [pushHistory]
+  );
+
+  const setEquationSide = useCallback(
+    (id: string, side: SideMode) => {
+      pushHistory(false);
+      const next = stateRef.current.equations.map((e) => {
+        if (e.id !== id) return e;
+        try {
+          const res = parseConstraints(e.expr, { defaultSide: side });
+          if (res.kind === 'chained') return e;
+          if (res.kind === 'inequality') {
+            // Replace single relation operator cleanly
+            const updatedExpr = e.expr.replace(/<=|>=|≤|≥|<|>/, side);
+            return { ...e, expr: updatedExpr, sideMode: side };
+          }
+          return { ...e, sideMode: side };
+        } catch {
+          return { ...e, sideMode: side };
+        }
+      });
+      commitImmediate(next);
+      setActiveSource('equations');
+    },
+    [commitImmediate, pushHistory]
+  );
+
+  const duplicateEquation = useCallback(
+    (id: string) => {
+      const target = stateRef.current.equations.find((e) => e.id === id);
+      if (!target) return;
+      pushHistory(false);
+      const color = PALETTE[stateRef.current.equations.length % PALETTE.length];
+      const copy: EquationItem = {
+        ...target,
+        id: `eq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        color,
+      };
+      commitImmediate([...stateRef.current.equations, copy]);
+    },
+    [commitImmediate, pushHistory]
+  );
+
+  const removeEquation = useCallback(
+    (id: string) => {
+      pushHistory(false);
+      const next = stateRef.current.equations.filter((e) => e.id !== id);
+      commitImmediate(next);
+      setActiveSource('equations');
+    },
+    [commitImmediate, pushHistory]
+  );
+
+  const toggleEquation = useCallback(
+    (id: string) => {
+      pushHistory(false);
+      const next = stateRef.current.equations.map((e) =>
+        e.id === id ? { ...e, enabled: !e.enabled } : e
+      );
+      commitImmediate(next);
+      setActiveSource('equations');
+    },
+    [commitImmediate, pushHistory]
+  );
+
+  const clearEquations = useCallback(() => {
+    if (stateRef.current.equations.length === 0) return;
+    pushHistory(false);
+    commitImmediate([]);
     setActiveExerciseTitle(null);
-  }, []);
-
-  const updateEquation = useCallback((id: string, patch: Partial<EquationItem>) => {
-    setEquations((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
     setActiveSource('equations');
-  }, []);
+  }, [commitImmediate, pushHistory]);
 
-  const removeEquation = useCallback((id: string) => {
-    setEquations((prev) => prev.filter((e) => e.id !== id));
-    setActiveSource('equations');
-  }, []);
+  const undo = useCallback(() => {
+    const h = historyRef.current;
+    if (h.past.length === 0) return;
+    const prev = h.past[h.past.length - 1];
+    h.past = h.past.slice(0, -1);
+    h.future = [
+      {
+        equations: stateRef.current.equations.map((e) => ({ ...e })),
+        firstOctant: stateRef.current.firstOctant,
+        bounds: { ...stateRef.current.bounds },
+      },
+      ...h.future.slice(0, 24),
+    ];
+    commitImmediate(prev.equations);
+    setFirstOctantState(prev.firstOctant);
+    setBoundsState(prev.bounds);
+    setHistoryMeta({ canUndo: h.past.length > 0, canRedo: h.future.length > 0 });
+  }, [commitImmediate]);
 
-  const toggleEquation = useCallback((id: string) => {
-    setEquations((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e))
-    );
-    setActiveSource('equations');
-  }, []);
+  const redo = useCallback(() => {
+    const h = historyRef.current;
+    if (h.future.length === 0) return;
+    const next = h.future[0];
+    h.future = h.future.slice(1);
+    h.past = [
+      ...h.past.slice(-24),
+      {
+        equations: stateRef.current.equations.map((e) => ({ ...e })),
+        firstOctant: stateRef.current.firstOctant,
+        bounds: { ...stateRef.current.bounds },
+      },
+    ];
+    commitImmediate(next.equations);
+    setFirstOctantState(next.firstOctant);
+    setBoundsState(next.bounds);
+    setHistoryMeta({ canUndo: h.past.length > 0, canRedo: h.future.length > 0 });
+  }, [commitImmediate]);
+
+  const setFirstOctant = useCallback(
+    (v: boolean) => {
+      pushHistory(false);
+      setFirstOctantState(v);
+    },
+    [pushHistory]
+  );
+
+  const setBounds = useCallback(
+    (b: BoundingBox3D) => {
+      pushHistory(false);
+      setBoundsState(b);
+    },
+    [pushHistory]
+  );
 
   const applyDomainScale = useCallback(
     (radius: number) => {
-      setBounds({
-        minX: firstOctant ? 0 : -radius,
+      pushHistory(false);
+      setBoundsState({
+        minX: stateRef.current.firstOctant ? 0 : -radius,
         maxX: radius,
-        minY: firstOctant ? 0 : -radius,
+        minY: stateRef.current.firstOctant ? 0 : -radius,
         maxY: radius,
         minZ: 0,
         maxZ: Math.max(radius * 1.4, 3),
       });
     },
-    [firstOctant]
+    [pushHistory]
   );
 
   const updateViewOptions = useCallback((patch: Partial<ViewOptions>) => {
     setViewOptions((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const loadExerciseIntoStudio = useCallback((ex: SolidExercise) => {
-    const loaded = ex.equations.map((eq, i) => ({
-      id: `${ex.id}-${i}`,
-      expr: eq.expr,
-      color: eq.color,
-      enabled: true,
-      label: eq.label,
-    }));
-    setEquations(loaded);
-    setDebouncedEquations(loaded);
-    setFirstOctant(ex.firstOctant);
-    setBounds(ex.bounds);
-    setIntegralSpec(ex.solutionIntegral);
-    setActiveSource('equations');
-    setActiveExerciseTitle(ex.title);
-    setViewOptions((prev) => ({
-      ...prev,
-      sliceValue: Number(((ex.bounds.minZ + ex.bounds.maxZ) * 0.5).toFixed(2)),
-      sliceAxis: 'Z',
-    }));
-  }, []);
+  const syncExerciseCommon = useCallback(
+    (ex: SolidExercise) => {
+      const loaded: EquationItem[] = ex.equations.map((eq, i) => ({
+        id: `${ex.id}-${i}`,
+        expr: eq.expr,
+        color: eq.color,
+        enabled: true,
+        label: eq.label,
+        sideMode: '<=',
+      }));
+      commitImmediate(loaded);
+      setFirstOctantState(ex.firstOctant);
+      setBoundsState(ex.bounds);
+      setIntegralSpec(ex.solutionIntegral);
+      setActiveExerciseTitle(ex.title);
+      setViewOptions((prev) => ({
+        ...prev,
+        sliceValue: Number(((ex.bounds.minZ + ex.bounds.maxZ) * 0.5).toFixed(2)),
+        sliceAxis: 'Z',
+      }));
+    },
+    [commitImmediate]
+  );
 
-  const loadExerciseIntoIntegral = useCallback((ex: SolidExercise) => {
-    setIntegralSpec(ex.solutionIntegral);
-    setBounds(ex.bounds);
-    setActiveExerciseTitle(ex.title);
+  const loadExerciseIntoStudio = useCallback(
+    (ex: SolidExercise) => {
+      pushHistory(false);
+      syncExerciseCommon(ex);
+      setActiveSource('equations');
+    },
+    [pushHistory, syncExerciseCommon]
+  );
+
+  const loadExerciseIntoIntegral = useCallback(
+    (ex: SolidExercise) => {
+      syncExerciseCommon(ex);
+    },
+    [syncExerciseCommon]
+  );
+
+  const openExerciseInPractice = useCallback((exerciseId: string) => {
+    const idx = SOLID_EXERCISES_CATALOG.findIndex((e) => e.id === exerciseId);
+    if (idx >= 0) {
+      setPracticeExerciseIndex(idx);
+    }
   }, []);
 
   const viewCurrentIntegralIn3D = useCallback(() => {
@@ -344,10 +637,21 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     sliceData,
     completedExerciseIds,
     activeExerciseTitle,
+    practiceExerciseIndex,
+    canUndo: historyMeta.canUndo,
+    canRedo: historyMeta.canRedo,
+    setPracticeExerciseIndex,
+    openExerciseInPractice,
     addEquation,
+    commitNewEquation,
     updateEquation,
+    setEquationSide,
+    duplicateEquation,
     removeEquation,
     toggleEquation,
+    clearEquations,
+    undo,
+    redo,
     setFirstOctant,
     setBounds,
     applyDomainScale,
