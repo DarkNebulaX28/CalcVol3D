@@ -29,6 +29,8 @@ export interface Projection2DData {
   uLabel: string;
   vLabel: string;
   areaEstimate: number;
+  triangles2D: Float32Array;
+  contourSegments2D: Float32Array;
 }
 
 export type SliceAxis = 'X' | 'Y' | 'Z';

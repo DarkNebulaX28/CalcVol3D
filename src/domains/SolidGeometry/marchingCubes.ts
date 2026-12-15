@@ -27,21 +27,62 @@ const EDGE_CONNECTIONS: readonly [number, number][] = [
   [3, 7],
 ];
 
+export interface ExtractIsosurfaceOptions {
+  exactField?: (x: number, y: number, z: number) => number;
+  normalResolver?: (
+    x: number,
+    y: number,
+    z: number,
+    faceNormal: [number, number, number]
+  ) => [number, number, number];
+}
+
 function interpolateVertex(
   p1: [number, number, number],
   p2: [number, number, number],
   v1: number,
-  v2: number
+  v2: number,
+  exactField?: (x: number, y: number, z: number) => number
 ): [number, number, number] {
   if (Math.abs(v1) < 1e-7) return p1;
   if (Math.abs(v2) < 1e-7) return p2;
   if (Math.abs(v1 - v2) < 1e-7) return p1;
-  const t = -v1 / (v2 - v1);
-  const clamped = Math.max(0, Math.min(1, t));
+
+  let t = -v1 / (v2 - v1);
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+
+  if (!exactField) {
+    return [
+      p1[0] + t * (p2[0] - p1[0]),
+      p1[1] + t * (p2[1] - p1[1]),
+      p1[2] + t * (p2[2] - p1[2]),
+    ];
+  }
+
+  // 4-step bisection refinement on exactField so vertices sit smoothly on curved surfaces
+  let a = 0;
+  let b = 1;
+  const va = v1;
+  let mid = t;
+  for (let iter = 0; iter < 4; iter++) {
+    const x = p1[0] + mid * (p2[0] - p1[0]);
+    const y = p1[1] + mid * (p2[1] - p1[1]);
+    const z = p1[2] + mid * (p2[2] - p1[2]);
+    const vm = exactField(x, y, z);
+    if (Math.abs(vm) < 1e-6) break;
+    if ((va <= 0 && vm <= 0) || (va > 0 && vm > 0)) {
+      a = mid;
+    } else {
+      b = mid;
+    }
+    mid = 0.5 * (a + b);
+  }
+
   return [
-    p1[0] + clamped * (p2[0] - p1[0]),
-    p1[1] + clamped * (p2[1] - p1[1]),
-    p1[2] + clamped * (p2[2] - p1[2]),
+    p1[0] + mid * (p2[0] - p1[0]),
+    p1[1] + mid * (p2[1] - p1[1]),
+    p1[2] + mid * (p2[2] - p1[2]),
   ];
 }
 
@@ -87,11 +128,14 @@ export function extractIsosurface(
   ny: number,
   nz: number,
   bounds: BoundingBox3D,
-  colorResolver: (x: number, y: number, z: number) => [number, number, number]
+  colorResolver: (x: number, y: number, z: number) => [number, number, number],
+  options: ExtractIsosurfaceOptions = {}
 ): TriangleMesh {
   if (nx < 2 || ny < 2 || nz < 2) {
     return EMPTY_MESH;
   }
+
+  const { exactField, normalResolver } = options;
 
   const dx = (bounds.maxX - bounds.minX) / (nx - 1);
   const dy = (bounds.maxY - bounds.minY) / (ny - 1);
@@ -140,7 +184,8 @@ export function extractIsosurface(
               cornerPos[c1],
               cornerPos[c2],
               cornerVal[c1],
-              cornerVal[c2]
+              cornerVal[c2],
+              exactField
             );
           }
         }
@@ -183,10 +228,18 @@ export function extractIsosurface(
             p2 = tmp;
           }
 
+          const faceNormal: [number, number, number] = [nxN, nyN, nzN];
           const [r, g, b] = colorResolver(cx, cy, cz);
 
           posOut.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
-          normOut.push(nxN, nyN, nzN, nxN, nyN, nzN, nxN, nyN, nzN);
+          if (normalResolver) {
+            const n0 = normalResolver(p0[0], p0[1], p0[2], faceNormal);
+            const n1 = normalResolver(p1[0], p1[1], p1[2], faceNormal);
+            const n2 = normalResolver(p2[0], p2[1], p2[2], faceNormal);
+            normOut.push(n0[0], n0[1], n0[2], n1[0], n1[1], n1[2], n2[0], n2[1], n2[2]);
+          } else {
+            normOut.push(nxN, nyN, nzN, nxN, nyN, nzN, nxN, nyN, nzN);
+          }
           colOut.push(r, g, b, r, g, b, r, g, b);
         }
       }

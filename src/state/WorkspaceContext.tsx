@@ -155,6 +155,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               uLabel: 'x',
               vLabel: 'y',
               areaEstimate: 0,
+              triangles2D: new Float32Array(0),
+              contourSegments2D: new Float32Array(0),
             },
             XZ: {
               plane: 'XZ',
@@ -169,6 +171,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               uLabel: 'x',
               vLabel: 'z',
               areaEstimate: 0,
+              triangles2D: new Float32Array(0),
+              contourSegments2D: new Float32Array(0),
             },
             YZ: {
               plane: 'YZ',
@@ -183,6 +187,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               uLabel: 'y',
               vLabel: 'z',
               areaEstimate: 0,
+              triangles2D: new Float32Array(0),
+              contourSegments2D: new Float32Array(0),
             },
           },
           bounds,
