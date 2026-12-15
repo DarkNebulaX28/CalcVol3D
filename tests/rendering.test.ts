@@ -27,12 +27,17 @@ describe('Rendering codec & WebView scene', () => {
     expect(decodedLarge[9999]).toBeCloseTo(large[9999], 6);
   });
 
-  it('builds offline WebView HTML with antialiasing and __calcvol bridge', () => {
+  it('builds offline WebView HTML with antialiasing, valid JS syntax, and __calcvol bridge', () => {
     const html = buildWebViewSceneHtml();
     expect(html).toContain('<!DOCTYPE html>');
     expect(html).toContain('antialias: true');
     expect(html).toContain('window.__calcvol');
     expect(html).not.toContain('http://');
     expect(html).not.toContain('https://');
+
+    const match = html.match(/<script>([\s\S]*?)<\/script>/);
+    expect(match).not.toBeNull();
+    // Ensure the embedded script parses without any SyntaxError
+    expect(() => new Function(match![1])).not.toThrow();
   });
 });

@@ -94,6 +94,7 @@ export function SolidViewport3D({
   const webviewRef = useRef<WebViewHandle | null>(null);
   const readyRef = useRef(false);
   const [activePreset, setActivePreset] = useState<CameraPreset>('iso');
+  const [renderError, setRenderError] = useState<string | null>(null);
 
   const sceneHtml = useMemo(() => buildWebViewSceneHtml(), []);
 
@@ -209,6 +210,8 @@ export function SolidViewport3D({
           if (msg.active) dismissHint();
         } else if (msg.type === 'preset' && msg.value === 'custom') {
           setActivePreset('custom');
+        } else if (msg.type === 'error' && msg.message) {
+          setRenderError(String(msg.message));
         }
       } catch {
         // Ignore malformed messages
@@ -245,6 +248,7 @@ export function SolidViewport3D({
         originWhitelist={['*']}
         source={{ html: sceneHtml }}
         style={styles.webview}
+        containerStyle={styles.webview}
         javaScriptEnabled
         domStorageEnabled={false}
         scrollEnabled={false}
@@ -252,8 +256,20 @@ export function SolidViewport3D({
         overScrollMode="never"
         showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={false}
+        onLoadEnd={() => {
+          readyRef.current = true;
+          pushScene();
+          pushVisuals();
+        }}
         onMessage={handleMessage}
       />
+
+      {renderError && (
+        <View style={styles.emptyBanner} pointerEvents="none">
+          <Ionicons name="alert-circle-outline" size={15} color="#FFFFFF" />
+          <Text style={styles.emptyText}>{renderError}</Text>
+        </View>
+      )}
 
       {/* Top-left compact volume pill */}
       <View style={styles.topLeftBadge} pointerEvents="none">

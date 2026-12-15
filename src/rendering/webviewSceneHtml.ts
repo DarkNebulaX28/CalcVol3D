@@ -53,6 +53,20 @@ export function buildWebViewSceneHtml(): string {
   var lblY = document.getElementById('lbl-y');
   var lblZ = document.getElementById('lbl-z');
 
+  function postRN(obj) {
+    try {
+      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+        window.ReactNativeWebView.postMessage(JSON.stringify(obj));
+      }
+    } catch (e) {}
+  }
+
+  window.onerror = function (msg) {
+    fallbackEl.textContent = 'Error gráfico: ' + msg;
+    fallbackEl.style.display = 'flex';
+    postRN({ type: 'error', message: String(msg) });
+  };
+
   var gl = canvas.getContext('webgl', {
     antialias: true,
     alpha: false,
@@ -62,15 +76,8 @@ export function buildWebViewSceneHtml(): string {
 
   if (!gl) {
     fallbackEl.style.display = 'flex';
+    postRN({ type: 'error', message: 'WebGL no está disponible en este dispositivo.' });
     return;
-  }
-
-  function postRN(obj) {
-    try {
-      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-        window.ReactNativeWebView.postMessage(JSON.stringify(obj));
-      }
-    } catch (e) {}
   }
 
   function b64ToF32(b64) {
@@ -82,6 +89,8 @@ export function buildWebViewSceneHtml(): string {
     }
     return new Float32Array(bytes.buffer);
   }
+
+  var NL = String.fromCharCode(10);
 
   var MESH_VS = [
     'attribute vec3 aPosition;',
@@ -97,7 +106,7 @@ export function buildWebViewSceneHtml(): string {
     '  vWorldPos = aPosition;',
     '  gl_Position = uMVP * vec4(aPosition, 1.0);',
     '}'
-  ].join('\n');
+  ].join(NL);
 
   var MESH_FS = [
     'precision mediump float;',
@@ -128,7 +137,7 @@ export function buildWebViewSceneHtml(): string {
     '  vec3 litColor = clamp(vColor * lighting + vec3(spec + rim * 0.7), 0.0, 1.0);',
     '  gl_FragColor = vec4(litColor, uAlpha);',
     '}'
-  ].join('\n');
+  ].join(NL);
 
   var LINE_VS = [
     'attribute vec3 aPosition;',
@@ -139,7 +148,7 @@ export function buildWebViewSceneHtml(): string {
     '  vColor = aColor;',
     '  gl_Position = uMVP * vec4(aPosition, 1.0);',
     '}'
-  ].join('\n');
+  ].join(NL);
 
   var LINE_FS = [
     'precision mediump float;',
@@ -148,12 +157,15 @@ export function buildWebViewSceneHtml(): string {
     'void main() {',
     '  gl_FragColor = vec4(vColor, uAlpha);',
     '}'
-  ].join('\n');
+  ].join(NL);
 
   function compileShader(type, src) {
     var s = gl.createShader(type);
     gl.shaderSource(s, src);
     gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(s) || 'Shader compile error');
+    }
     return s;
   }
 
@@ -162,6 +174,9 @@ export function buildWebViewSceneHtml(): string {
     gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
     gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
     gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(p) || 'Program link error');
+    }
     return p;
   }
 
@@ -507,6 +522,11 @@ export function buildWebViewSceneHtml(): string {
   canvas.addEventListener('touchcancel', endTouch);
 
   window.addEventListener('resize', scheduleDraw);
+  if (typeof ResizeObserver !== 'undefined') {
+    try {
+      new ResizeObserver(scheduleDraw).observe(canvas);
+    } catch (e) {}
+  }
 
   window.__calcvol = {
     setScene: function (p) {
@@ -576,8 +596,10 @@ export function buildWebViewSceneHtml(): string {
     }
   };
 
+  buildGuides(state.bounds, '');
   draw();
   postRN({ type: 'ready' });
+  setTimeout(function () { postRN({ type: 'ready' }); }, 150);
 })();
 </script>
 </body>
