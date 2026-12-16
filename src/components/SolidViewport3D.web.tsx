@@ -1,14 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
-  Easing,
   LayoutChangeEvent,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import {
   BoundingBox3D,
   EMPTY_MESH,
@@ -18,8 +24,11 @@ import {
   TriangleMesh,
 } from '../domains/SolidGeometry';
 import { projectToScreen, Vec3, WebGLSolidRenderer } from '../rendering';
-import { COLORS, RADII } from '../theme/tokens';
+import { DURATION, EASE_IN_OUT, EASE_OUT } from '../theme/motion';
+import { getDevicePerformanceProfile } from '../theme/deviceTier';
+import { COLORS, ICON_SIZE, MATH_FONT, RADII } from '../theme/tokens';
 import type { SolidViewport3DProps } from './SolidViewport3D';
+import { TactilePressable } from './TactilePressable';
 
 interface AxisScreenPos {
   x: number;
@@ -78,7 +87,7 @@ const DEFAULT_VIEWPORT_BOUNDS: BoundingBox3D = {
   maxZ: 3,
 };
 
-export function SolidViewport3D({
+function SolidViewport3DBase({
   solidModel = null,
   lineOverlay = null,
   keyMarkers = [],
@@ -102,23 +111,54 @@ export function SolidViewport3D({
   const rafRef = useRef<number | null>(null);
   const [glError, setGlError] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<CameraPreset>('iso');
+  const activePresetRef = useRef<CameraPreset>('iso');
   const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
   const [showNumbers, setShowNumbers] = useState(defaultShowNumbers);
   const sizeRef = useRef({ width: 320, height });
 
-  const hintOpacity = useRef(new Animated.Value(1)).current;
+  const reducedMotion = useReducedMotion();
+  const hintOpacity = useSharedValue(1);
   const hintDismissedRef = useRef(false);
+  const pulseOpacity = useSharedValue(1);
+
+  useEffect(() => {
+    if (isUpdating && !reducedMotion) {
+      pulseOpacity.set(
+        withRepeat(
+          withSequence(
+            withTiming(0.35, { duration: 450, easing: EASE_IN_OUT }),
+            withTiming(1, { duration: 450, easing: EASE_IN_OUT })
+          ),
+          -1,
+          false
+        )
+      );
+    } else {
+      cancelAnimation(pulseOpacity);
+      pulseOpacity.set(1);
+    }
+  }, [isUpdating, reducedMotion, pulseOpacity]);
 
   const dismissHint = useCallback(() => {
     if (hintDismissedRef.current) return;
     hintDismissedRef.current = true;
-    Animated.timing(hintOpacity, {
-      toValue: 0,
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [hintOpacity]);
+    hintOpacity.set(
+      reducedMotion
+        ? 0
+        : withTiming(0, {
+            duration: DURATION.enter,
+            easing: EASE_OUT,
+          })
+    );
+  }, [hintOpacity, reducedMotion]);
+
+  const hintAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: hintOpacity.get(),
+  }));
+
+  const pulseAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: pulseOpacity.get(),
+  }));
 
   const cameraRef = useRef({
     azimuth: 0.72,
@@ -196,7 +236,7 @@ export function SolidViewport3D({
     const canvas = canvasRef.current;
     if (!renderer || !canvas) return;
     const { width, height: h } = sizeRef.current;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const dpr = Math.min(window.devicePixelRatio || 1, getDevicePerformanceProfile().maxDpr);
     const pw = Math.max(1, Math.round(width * dpr));
     const ph = Math.max(1, Math.round(h * dpr));
     if (canvas.width !== pw || canvas.height !== ph) {
@@ -233,12 +273,12 @@ export function SolidViewport3D({
     const prev = lastLabelsRef.current;
 
     const moved =
-      Math.abs(nextX.x - prev.x.x) > 1.5 ||
-      Math.abs(nextX.y - prev.x.y) > 1.5 ||
-      Math.abs(nextY.x - prev.y.x) > 1.5 ||
-      Math.abs(nextY.y - prev.y.y) > 1.5 ||
-      Math.abs(nextZ.x - prev.z.x) > 1.5 ||
-      Math.abs(nextZ.y - prev.z.y) > 1.5 ||
+      Math.abs(nextX.x - prev.x.x) > 2.5 ||
+      Math.abs(nextX.y - prev.x.y) > 2.5 ||
+      Math.abs(nextY.x - prev.y.x) > 2.5 ||
+      Math.abs(nextY.y - prev.y.y) > 2.5 ||
+      Math.abs(nextZ.x - prev.z.x) > 2.5 ||
+      Math.abs(nextZ.y - prev.z.y) > 2.5 ||
       nextX.visible !== prev.x.visible ||
       nextY.visible !== prev.y.visible ||
       nextZ.visible !== prev.z.visible;
@@ -425,6 +465,7 @@ export function SolidViewport3D({
   });
 
   const setPresetView = (preset: CameraPreset, az: number, el: number, d = 8.5, resetPan = false) => {
+    activePresetRef.current = preset;
     setActivePreset(preset);
     cameraRef.current = {
       azimuth: az,
@@ -512,7 +553,10 @@ export function SolidViewport3D({
                   -1.45,
                   Math.min(1.45, dragRef.current.el + dy * 0.01)
                 );
-                setActivePreset('custom');
+                if (activePresetRef.current !== 'custom') {
+                  activePresetRef.current = 'custom';
+                  setActivePreset('custom');
+                }
               }
               scheduleRender();
             }}
@@ -591,30 +635,32 @@ export function SolidViewport3D({
       )}
 
       <View style={styles.topLeftBadge} pointerEvents="none">
-        {isUpdating && <View style={styles.updatingDot} />}
+        {isUpdating && <Animated.View style={[styles.updatingDot, pulseAnimatedStyle]} />}
         <Text style={styles.badgeTitle}>
           {isUpdating ? 'Actualizando 3D...' : badgeLabel}
         </Text>
       </View>
 
       <View style={styles.topRightRow}>
-        <TouchableOpacity
+        <TactilePressable
           style={[
             styles.glassIconBtn,
             showNumbers && styles.glassIconBtnActive,
           ]}
           hitSlop={6}
+          scaleTo={0.93}
           onPress={() => setShowNumbers((v) => !v)}
           accessibilityLabel={showNumbers ? 'Ocultar números 3D' : 'Mostrar números 3D'}
         >
           <Text style={[styles.numBtnText, showNumbers && styles.numBtnTextActive]}>123</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
+        </TactilePressable>
+        <TactilePressable
           style={[
             styles.glassIconBtn,
             interactionMode === 'pan' && styles.glassIconBtnActive,
           ]}
           hitSlop={6}
+          scaleTo={0.93}
           onPress={() => setInteractionMode((m) => (m === 'orbit' ? 'pan' : 'orbit'))}
           accessibilityLabel={
             interactionMode === 'pan' ? 'Cambiar a rotar' : 'Mover libremente por el plano'
@@ -622,37 +668,39 @@ export function SolidViewport3D({
         >
           <Ionicons
             name="hand-left-outline"
-            size={18}
+            size={ICON_SIZE.md}
             color={interactionMode === 'pan' ? '#FFFFFF' : COLORS.text}
           />
-        </TouchableOpacity>
-        <TouchableOpacity
+        </TactilePressable>
+        <TactilePressable
           style={styles.glassIconBtn}
           hitSlop={6}
+          scaleTo={0.93}
           onPress={() => setPresetView('iso', 0.72, 0.52, 8.5, true)}
           accessibilityLabel="Centrar cámara"
         >
-          <Ionicons name="refresh-outline" size={19} color={COLORS.text} />
-        </TouchableOpacity>
+          <Ionicons name="refresh-outline" size={ICON_SIZE.md} color={COLORS.text} />
+        </TactilePressable>
         {onToggleExpand && (
-          <TouchableOpacity
+          <TactilePressable
             style={styles.glassIconBtn}
             hitSlop={6}
+            scaleTo={0.93}
             onPress={onToggleExpand}
             accessibilityLabel={isExpanded ? 'Compactar visor' : 'Ampliar visor'}
           >
             <Ionicons
               name={isExpanded ? 'contract-outline' : 'expand-outline'}
-              size={19}
+              size={ICON_SIZE.md}
               color={COLORS.text}
             />
-          </TouchableOpacity>
+          </TactilePressable>
         )}
       </View>
 
       {(showEmptySolid || showEmptyLine) && (
         <View style={styles.emptyBanner} pointerEvents="none">
-          <Ionicons name="alert-circle-outline" size={15} color="#FFFFFF" />
+          <Ionicons name="alert-circle-outline" size={16} color="#FFFFFF" />
           <Text style={styles.emptyText}>
             {showEmptyLine
               ? 'Curva vacía o inválida. Revisa la parametrización r(t).'
@@ -663,7 +711,7 @@ export function SolidViewport3D({
 
       <Animated.View
         pointerEvents="none"
-        style={[styles.hintToast, { opacity: hintOpacity }]}
+        style={[styles.hintToast, hintAnimatedStyle]}
       >
         <Text style={styles.hintText}>Arrastra: rotar · Shift/der: mover · Rueda: zoom</Text>
       </Animated.View>
@@ -677,10 +725,11 @@ export function SolidViewport3D({
             { key: 'yz', label: 'YZ', az: 0, el: 0.05, d: 9 },
           ] as Array<{ key: CameraPreset; label: string; az: number; el: number; d: number }>
         ).map((v) => (
-          <TouchableOpacity
+          <TactilePressable
             key={v.key}
             style={[styles.dockBtn, activePreset === v.key && styles.dockBtnActive]}
-            hitSlop={4}
+            hitSlop={6}
+            scaleTo={0.94}
             onPress={() => setPresetView(v.key, v.az, v.el, v.d)}
           >
             <Text
@@ -691,29 +740,33 @@ export function SolidViewport3D({
             >
               {v.label}
             </Text>
-          </TouchableOpacity>
+          </TactilePressable>
         ))}
         <View style={styles.dockDivider} />
-        <TouchableOpacity
+        <TactilePressable
           style={styles.dockZoomBtn}
-          hitSlop={4}
+          hitSlop={6}
+          scaleTo={0.92}
           onPress={() => adjustZoom(1.2)}
           accessibilityLabel="Alejar"
         >
-          <Ionicons name="remove" size={16} color={COLORS.textSecondary} />
-        </TouchableOpacity>
-        <TouchableOpacity
+          <Ionicons name="remove" size={ICON_SIZE.sm} color={COLORS.textSecondary} />
+        </TactilePressable>
+        <TactilePressable
           style={styles.dockZoomBtn}
-          hitSlop={4}
+          hitSlop={6}
+          scaleTo={0.92}
           onPress={() => adjustZoom(-1.2)}
           accessibilityLabel="Acercar"
         >
-          <Ionicons name="add" size={16} color={COLORS.textSecondary} />
-        </TouchableOpacity>
+          <Ionicons name="add" size={ICON_SIZE.sm} color={COLORS.textSecondary} />
+        </TactilePressable>
       </View>
     </View>
   );
 }
+
+export const SolidViewport3D = React.memo(SolidViewport3DBase);
 
 const styles = StyleSheet.create({
   wrapper: {
@@ -798,10 +851,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    backgroundColor: COLORS.glassStrong,
     borderRadius: RADII.pill,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
   },
@@ -815,6 +868,7 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: 12,
     fontWeight: '700',
+    fontFamily: MATH_FONT,
     fontVariant: ['tabular-nums'],
   },
   topRightRow: {
@@ -822,13 +876,13 @@ const styles = StyleSheet.create({
     top: 8,
     right: 8,
     flexDirection: 'row',
-    gap: 5,
+    gap: 6,
   },
   glassIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    backgroundColor: 'rgba(15, 23, 42, 0.84)',
+    width: 38,
+    height: 38,
+    borderRadius: RADII.sm + 2,
+    backgroundColor: COLORS.glassStrong,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
@@ -838,6 +892,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 10.5,
     fontWeight: '800',
+    fontFamily: MATH_FONT,
   },
   numBtnTextActive: {
     color: '#FFFFFF',
@@ -848,9 +903,9 @@ const styles = StyleSheet.create({
   },
   hintToast: {
     position: 'absolute',
-    bottom: 50,
+    bottom: 54,
     alignSelf: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    backgroundColor: COLORS.glassStrong,
     borderRadius: RADII.pill,
     paddingHorizontal: 12,
     paddingVertical: 4,
@@ -868,7 +923,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.86)',
+    backgroundColor: COLORS.glassStrong,
     borderRadius: RADII.pill,
     paddingHorizontal: 6,
     paddingVertical: 4,
@@ -877,8 +932,8 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   dockBtn: {
-    paddingHorizontal: 10,
-    height: 30,
+    paddingHorizontal: 11,
+    height: 32,
     borderRadius: RADII.pill,
     justifyContent: 'center',
     alignItems: 'center',
@@ -901,24 +956,26 @@ const styles = StyleSheet.create({
     marginHorizontal: 3,
   },
   dockZoomBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
   },
   emptyBanner: {
     position: 'absolute',
-    bottom: 48,
+    bottom: 52,
     left: 12,
     right: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
     backgroundColor: 'rgba(185, 28, 28, 0.92)',
+    borderWidth: 1,
+    borderColor: COLORS.dangerBorder,
     borderRadius: RADII.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
   emptyText: {
     color: '#FFFFFF',

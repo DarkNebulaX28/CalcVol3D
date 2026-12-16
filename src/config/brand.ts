@@ -14,5 +14,5 @@ export const BRAND = {
   /**
    * Set to true once the final custom logo is placed at assets/images/icon.png
    */
-  useCustomLogo: false,
+  useCustomLogo: true,
 } as const;

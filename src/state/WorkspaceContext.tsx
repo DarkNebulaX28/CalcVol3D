@@ -32,6 +32,7 @@ import {
   SolidModel,
 } from '../domains/SolidGeometry';
 import { SOLID_EXERCISES_CATALOG, SolidExercise } from '../domains/StudyExercises';
+import { getDevicePerformanceProfile } from '../theme/deviceTier';
 import { loadCompletedExercises, saveCompletedExercises } from './progressStorage';
 
 export type SideMode = '<=' | '>=' | '=';
@@ -105,25 +106,8 @@ interface Snapshot {
   bounds: BoundingBox3D;
 }
 
-interface WorkspaceContextValue {
-  equations: EquationItem[];
-  parsedEquations: ParsedEquationEntry[];
-  firstOctant: boolean;
-  bounds: BoundingBox3D;
-  activeSource: 'equations' | 'integral';
-  integralSpec: IntegralSpec;
-  lineIntegralSpec: LineIntegralSpec;
-  activeLinePresetId: string | null;
-  viewOptions: ViewOptions;
-  solidModel: SolidModel;
-  isBuildingSolid: boolean;
-  sliceData: SliceData | null;
-  completedExerciseIds: string[];
-  activeExerciseTitle: string | null;
-  practiceExerciseIndex: number;
-  canUndo: boolean;
-  canRedo: boolean;
-  setPracticeExerciseIndex: (idx: number) => void;
+interface WorkspaceActionsValue {
+  setPracticeExerciseIndex: React.Dispatch<React.SetStateAction<number>>;
   openExerciseInPractice: (exerciseId: string) => void;
   addEquation: (expr?: string, sideMode?: SideMode) => string;
   commitNewEquation: (
@@ -153,9 +137,52 @@ interface WorkspaceContextValue {
   markExerciseCompleted: (id: string) => void;
 }
 
-const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+interface StudioStateValue {
+  equations: EquationItem[];
+  parsedEquations: ParsedEquationEntry[];
+  firstOctant: boolean;
+  bounds: BoundingBox3D;
+  activeSource: 'equations' | 'integral';
+  activeIntegralSpec: IntegralSpec | null;
+  viewOptions: ViewOptions;
+  solidModel: SolidModel;
+  isBuildingSolid: boolean;
+  sliceData: SliceData | null;
+  activeExerciseTitle: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+interface IntegralsStateValue {
+  integralSpec: IntegralSpec;
+}
+
+interface LineStateValue {
+  lineIntegralSpec: LineIntegralSpec;
+  activeLinePresetId: string | null;
+}
+
+interface ProgressStateValue {
+  completedExerciseIds: string[];
+  practiceExerciseIndex: number;
+}
+
+interface WorkspaceContextValue
+  extends WorkspaceActionsValue,
+    Omit<StudioStateValue, 'activeIntegralSpec'>,
+    IntegralsStateValue,
+    LineStateValue,
+    ProgressStateValue {}
+
+const WorkspaceActionsContext = createContext<WorkspaceActionsValue | null>(null);
+const StudioStateContext = createContext<StudioStateValue | null>(null);
+const IntegralsStateContext = createContext<IntegralsStateValue | null>(null);
+const LineStateContext = createContext<LineStateValue | null>(null);
+const ProgressStateContext = createContext<ProgressStateValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const perfProfile = useMemo(() => getDevicePerformanceProfile(), []);
+
   const initialEqs: EquationItem[] = DEFAULT_EXERCISE.equations.map((eq, idx) => ({
     id: `init-${idx}`,
     expr: eq.expr,
@@ -198,7 +225,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     sliceAxis: 'Z',
     sliceValue: 1.5,
     clipAtSlice: false,
-    quality: 'high',
+    quality: perfProfile.defaultQuality,
   });
 
   // Bounded Undo/Redo history
@@ -319,7 +346,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [solidModel, setSolidModel] = useState<SolidModel>(() =>
     buildSolidFromConstraints(validConstraints, {
       bounds: DEFAULT_EXERCISE.bounds,
-      resolution: QUALITY_RESOLUTION.high,
+      resolution: QUALITY_RESOLUTION[perfProfile.defaultQuality],
       firstOctant: DEFAULT_EXERCISE.firstOctant,
       includeReferenceSurfaces: false,
     })
@@ -408,7 +435,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       bounds,
       viewOptions.sliceAxis,
       viewOptions.sliceValue,
-      44
+      perfProfile.sliceResolution
     );
   }, [
     viewOptions.sliceEnabled,
@@ -418,6 +445,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     validConstraints,
     firstOctant,
     bounds,
+    perfProfile.sliceResolution,
   ]);
 
   const addEquation = useCallback(
@@ -493,14 +521,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           debounceTimerRef.current = null;
           setDebouncedEquations(next);
           setIsEquationDebouncePending(false);
-        }, 450);
+        }, perfProfile.equationDebounceMs);
       } else {
         setIsEquationDebouncePending(false);
         setDebouncedEquations(next);
       }
       setActiveSource('equations');
     },
-    [pushHistory]
+    [pushHistory, perfProfile.equationDebounceMs]
   );
 
   const setEquationSide = useCallback(
@@ -716,58 +744,194 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const value: WorkspaceContextValue = {
-    equations,
-    parsedEquations,
-    firstOctant,
-    bounds,
-    activeSource,
-    integralSpec,
-    lineIntegralSpec,
-    activeLinePresetId,
-    viewOptions,
-    solidModel,
-    isBuildingSolid: isEquationDebouncePending || isMeshRebuilding,
-    sliceData,
-    completedExerciseIds,
-    activeExerciseTitle,
-    practiceExerciseIndex,
-    canUndo: historyMeta.canUndo,
-    canRedo: historyMeta.canRedo,
-    setPracticeExerciseIndex,
-    openExerciseInPractice,
-    addEquation,
-    commitNewEquation,
-    updateEquation,
-    flushEquations,
-    setEquationSide,
-    duplicateEquation,
-    removeEquation,
-    toggleEquation,
-    clearEquations,
-    undo,
-    redo,
-    setFirstOctant,
-    setBounds,
-    applyDomainScale,
-    setActiveSource,
-    setIntegralSpec,
-    setLineIntegralSpec,
-    loadLinePreset,
-    updateViewOptions,
-    loadExerciseIntoStudio,
-    loadExerciseIntoIntegral,
-    viewCurrentIntegralIn3D,
-    markExerciseCompleted,
-  };
+  const actionsValue = useMemo<WorkspaceActionsValue>(
+    () => ({
+      setPracticeExerciseIndex,
+      openExerciseInPractice,
+      addEquation,
+      commitNewEquation,
+      updateEquation,
+      flushEquations,
+      setEquationSide,
+      duplicateEquation,
+      removeEquation,
+      toggleEquation,
+      clearEquations,
+      undo,
+      redo,
+      setFirstOctant,
+      setBounds,
+      applyDomainScale,
+      setActiveSource,
+      setIntegralSpec,
+      setLineIntegralSpec,
+      loadLinePreset,
+      updateViewOptions,
+      loadExerciseIntoStudio,
+      loadExerciseIntoIntegral,
+      viewCurrentIntegralIn3D,
+      markExerciseCompleted,
+    }),
+    [
+      openExerciseInPractice,
+      addEquation,
+      commitNewEquation,
+      updateEquation,
+      flushEquations,
+      setEquationSide,
+      duplicateEquation,
+      removeEquation,
+      toggleEquation,
+      clearEquations,
+      undo,
+      redo,
+      setFirstOctant,
+      setBounds,
+      applyDomainScale,
+      loadLinePreset,
+      updateViewOptions,
+      loadExerciseIntoStudio,
+      loadExerciseIntoIntegral,
+      viewCurrentIntegralIn3D,
+      markExerciseCompleted,
+    ]
+  );
 
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+  const isBuildingSolid = isEquationDebouncePending || isMeshRebuilding;
+
+  const studioValue = useMemo<StudioStateValue>(
+    () => ({
+      equations,
+      parsedEquations,
+      firstOctant,
+      bounds,
+      activeSource,
+      activeIntegralSpec: effectiveIntegralSpec,
+      viewOptions,
+      solidModel,
+      isBuildingSolid,
+      sliceData,
+      activeExerciseTitle,
+      canUndo: historyMeta.canUndo,
+      canRedo: historyMeta.canRedo,
+    }),
+    [
+      equations,
+      parsedEquations,
+      firstOctant,
+      bounds,
+      activeSource,
+      effectiveIntegralSpec,
+      viewOptions,
+      solidModel,
+      isBuildingSolid,
+      sliceData,
+      activeExerciseTitle,
+      historyMeta.canUndo,
+      historyMeta.canRedo,
+    ]
+  );
+
+  const integralsValue = useMemo<IntegralsStateValue>(
+    () => ({ integralSpec }),
+    [integralSpec]
+  );
+
+  const lineValue = useMemo<LineStateValue>(
+    () => ({ lineIntegralSpec, activeLinePresetId }),
+    [lineIntegralSpec, activeLinePresetId]
+  );
+
+  const progressValue = useMemo<ProgressStateValue>(
+    () => ({ completedExerciseIds, practiceExerciseIndex }),
+    [completedExerciseIds, practiceExerciseIndex]
+  );
+
+  return (
+    <WorkspaceActionsContext.Provider value={actionsValue}>
+      <StudioStateContext.Provider value={studioValue}>
+        <IntegralsStateContext.Provider value={integralsValue}>
+          <LineStateContext.Provider value={lineValue}>
+            <ProgressStateContext.Provider value={progressValue}>
+              {children}
+            </ProgressStateContext.Provider>
+          </LineStateContext.Provider>
+        </IntegralsStateContext.Provider>
+      </StudioStateContext.Provider>
+    </WorkspaceActionsContext.Provider>
+  );
+}
+
+export function useWorkspaceActions(): WorkspaceActionsValue {
+  const ctx = useContext(WorkspaceActionsContext);
+  if (!ctx) {
+    throw new Error('useWorkspaceActions debe usarse dentro de WorkspaceProvider');
+  }
+  return ctx;
+}
+
+export function useStudioWorkspace() {
+  const studio = useContext(StudioStateContext);
+  const actions = useWorkspaceActions();
+  if (!studio) {
+    throw new Error('useStudioWorkspace debe usarse dentro de WorkspaceProvider');
+  }
+  return useMemo(() => ({ ...studio, ...actions }), [studio, actions]);
+}
+
+export function useIntegralsWorkspace() {
+  const integrals = useContext(IntegralsStateContext);
+  const actions = useWorkspaceActions();
+  if (!integrals) {
+    throw new Error('useIntegralsWorkspace debe usarse dentro de WorkspaceProvider');
+  }
+  return useMemo(() => ({ ...integrals, ...actions }), [integrals, actions]);
+}
+
+export function useLineWorkspace() {
+  const line = useContext(LineStateContext);
+  const actions = useWorkspaceActions();
+  if (!line) {
+    throw new Error('useLineWorkspace debe usarse dentro de WorkspaceProvider');
+  }
+  return useMemo(() => ({ ...line, ...actions }), [line, actions]);
+}
+
+export function useLibraryWorkspace() {
+  const progress = useContext(ProgressStateContext);
+  const actions = useWorkspaceActions();
+  if (!progress) {
+    throw new Error('useLibraryWorkspace debe usarse dentro de WorkspaceProvider');
+  }
+  return useMemo(() => ({ ...progress, ...actions }), [progress, actions]);
+}
+
+export function usePracticeWorkspace() {
+  const progress = useContext(ProgressStateContext);
+  const actions = useWorkspaceActions();
+  if (!progress) {
+    throw new Error('usePracticeWorkspace debe usarse dentro de WorkspaceProvider');
+  }
+  return useMemo(() => ({ ...progress, ...actions }), [progress, actions]);
 }
 
 export function useWorkspace(): WorkspaceContextValue {
-  const ctx = useContext(WorkspaceContext);
-  if (!ctx) {
+  const actions = useWorkspaceActions();
+  const studio = useContext(StudioStateContext);
+  const integrals = useContext(IntegralsStateContext);
+  const line = useContext(LineStateContext);
+  const progress = useContext(ProgressStateContext);
+  if (!studio || !integrals || !line || !progress) {
     throw new Error('useWorkspace debe usarse dentro de WorkspaceProvider');
   }
-  return ctx;
+  return useMemo(
+    () => ({
+      ...studio,
+      ...integrals,
+      ...line,
+      ...progress,
+      ...actions,
+    }),
+    [studio, integrals, line, progress, actions]
+  );
 }

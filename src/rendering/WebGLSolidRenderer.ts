@@ -528,7 +528,7 @@ export class WebGLSolidRenderer {
     const fbW = gl.drawingBufferWidth || width;
     const fbH = gl.drawingBufferHeight || height;
     gl.viewport(0, 0, fbW, fbH);
-    gl.clearColor(0.039, 0.059, 0.118, 1.0);
+    gl.clearColor(0.027, 0.043, 0.078, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);

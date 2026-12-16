@@ -10,7 +10,8 @@ import {
 } from 'react-native';
 import { formatMathPretty } from '../domains/MathParser';
 import { ParsedEquationEntry, SideMode } from '../state/WorkspaceContext';
-import { COLORS, MATH_FONT, RADII } from '../theme/tokens';
+import { COLORS, ICON_SIZE, MATH_FONT, RADII, SPACING } from '../theme/tokens';
+import { ActionChip } from './ActionChip';
 import { TactilePressable } from './TactilePressable';
 
 interface GeoGebraAlgebraListProps {
@@ -33,15 +34,15 @@ interface GeoGebraAlgebraListProps {
 }
 
 const TEMPLATES: Array<{ label: string; expr: string; side: SideMode }> = [
-  { label: '+ Paraboloide', expr: 'z = 4 - x^2 - y^2', side: '<=' },
-  { label: '+ Cilindro', expr: 'x^2 + y^2 <= 4', side: '<=' },
-  { label: '+ Esfera', expr: 'rho <= 2', side: '<=' },
-  { label: '+ Cono', expr: 'z >= sqrt(x^2 + y^2)', side: '>=' },
-  { label: '+ Plano', expr: 'x + y + z <= 3', side: '<=' },
-  { label: '+ Banda', expr: '0 <= z <= 4 - r^2', side: '<=' },
+  { label: 'Paraboloide', expr: 'z = 4 - x^2 - y^2', side: '<=' },
+  { label: 'Cilindro', expr: 'x^2 + y^2 <= 4', side: '<=' },
+  { label: 'Esfera', expr: 'rho <= 2', side: '<=' },
+  { label: 'Cono', expr: 'z >= sqrt(x^2 + y^2)', side: '>=' },
+  { label: 'Plano', expr: 'x + y + z <= 3', side: '<=' },
+  { label: 'Banda', expr: '0 <= z <= 4 - r^2', side: '<=' },
 ];
 
-export function GeoGebraAlgebraList({
+function GeoGebraAlgebraListBase({
   entries,
   focusedId,
   newExprDraft,
@@ -75,13 +76,14 @@ export function GeoGebraAlgebraList({
             key={item.id}
             style={[
               styles.rowCard,
+              item.enabled && { borderLeftWidth: 3, borderLeftColor: item.color },
               !item.enabled && styles.rowCardMuted,
               isFocused && styles.rowCardFocused,
               error ? styles.rowCardError : null,
             ]}
           >
             <View style={styles.mainRow}>
-              {/* GeoGebra-style visibility dot */}
+              {/* GeoGebra-style visibility toggle dot */}
               <TactilePressable
                 onPress={() => onToggleRow(item.id)}
                 hitSlop={6}
@@ -99,7 +101,11 @@ export function GeoGebraAlgebraList({
                       backgroundColor: item.enabled ? item.color : 'transparent',
                     },
                   ]}
-                />
+                >
+                  {!item.enabled && (
+                    <View style={[styles.dotInner, { backgroundColor: `${item.color}44` }]} />
+                  )}
+                </View>
               </TactilePressable>
 
               {/* Expression display / editor */}
@@ -140,38 +146,43 @@ export function GeoGebraAlgebraList({
                       {pretty || item.expr}
                     </Text>
                     {autoLabel && !error && (
-                      <Text style={styles.autoLabel} numberOfLines={1}>
-                        {autoLabel}
-                        {result?.kind === 'equation' || result?.kind === 'expression'
-                          ? ` · ${
-                              activeSide === '<='
+                      <View style={styles.metaRow}>
+                        <Text style={styles.autoLabel} numberOfLines={1}>
+                          {autoLabel}
+                        </Text>
+                        {(result?.kind === 'equation' || result?.kind === 'expression') && (
+                          <View style={styles.sideMiniPill}>
+                            <Text style={styles.sideMiniText}>
+                              {activeSide === '<='
                                 ? sideLabels[0]
                                 : activeSide === '>='
                                   ? sideLabels[1]
-                                  : sideLabels[2]
-                            }`
-                          : ''}
-                      </Text>
+                                  : sideLabels[2]}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
                     )}
                   </View>
                 )}
               </TouchableOpacity>
 
-              {/* Quick status badge when collapsed */}
               {!isFocused && (
-                <TouchableOpacity
+                <TactilePressable
                   style={styles.editIconBtn}
+                  hitSlop={6}
+                  scaleTo={0.92}
                   onPress={() => onFocusRow(item.id)}
                   accessibilityLabel="Editar ecuación"
                 >
-                  <Ionicons name="create-outline" size={18} color={COLORS.textMuted} />
-                </TouchableOpacity>
+                  <Ionicons name="create-outline" size={ICON_SIZE.md} color={COLORS.textMuted} />
+                </TactilePressable>
               )}
             </View>
 
             {error && (
               <View style={styles.errorRow}>
-                <Ionicons name="alert-circle-outline" size={14} color={COLORS.dangerText} />
+                <Ionicons name="alert-circle-outline" size={ICON_SIZE.xs} color={COLORS.dangerText} />
                 <Text style={styles.errorText}>{error}</Text>
               </View>
             )}
@@ -188,8 +199,10 @@ export function GeoGebraAlgebraList({
                     {(['<=', '>=', '='] as SideMode[]).map((side, idx) => {
                       const active = activeSide === side;
                       return (
-                        <TouchableOpacity
+                        <TactilePressable
                           key={side}
+                          hitSlop={4}
+                          scaleTo={0.96}
                           style={[styles.sideBtn, active && styles.sideBtnActive]}
                           onPress={() => onSetSide(item.id, side)}
                         >
@@ -201,27 +214,31 @@ export function GeoGebraAlgebraList({
                           >
                             {sideLabels[idx]}
                           </Text>
-                        </TouchableOpacity>
+                        </TactilePressable>
                       );
                     })}
                   </View>
                 )}
 
                 <View style={styles.rowActions}>
-                  <TouchableOpacity
+                  <TactilePressable
                     style={styles.actionIconBtn}
+                    hitSlop={4}
+                    scaleTo={0.92}
                     onPress={() => onDuplicateRow(item.id)}
                     accessibilityLabel="Duplicar ecuación"
                   >
-                    <Ionicons name="copy-outline" size={17} color={COLORS.textSecondary} />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.actionIconBtn}
+                    <Ionicons name="copy-outline" size={16} color={COLORS.textSecondary} />
+                  </TactilePressable>
+                  <TactilePressable
+                    style={[styles.actionIconBtn, styles.deleteIconBtn]}
+                    hitSlop={4}
+                    scaleTo={0.92}
                     onPress={() => onRemoveRow(item.id)}
                     accessibilityLabel="Eliminar ecuación"
                   >
-                    <Ionicons name="trash-outline" size={17} color={COLORS.dangerText} />
-                  </TouchableOpacity>
+                    <Ionicons name="trash-outline" size={16} color={COLORS.dangerText} />
+                  </TactilePressable>
                 </View>
               </View>
             )}
@@ -233,13 +250,13 @@ export function GeoGebraAlgebraList({
       <View
         style={[
           styles.newEntryCard,
-          focusedId === null && styles.rowCardFocused,
+          focusedId === null && styles.newEntryCardFocused,
           newExprError ? styles.rowCardError : null,
         ]}
       >
         <View style={styles.mainRow}>
           <View style={styles.plusWrap}>
-            <Ionicons name="add-circle-outline" size={22} color={COLORS.primary} />
+            <Ionicons name="add-circle" size={22} color={COLORS.primary} />
           </View>
           <TextInput
             style={styles.input}
@@ -251,25 +268,32 @@ export function GeoGebraAlgebraList({
               onSelectionChangeNew(e.nativeEvent.selection.start)
             }
             onSubmitEditing={onCommitNew}
-            placeholder="+ Entrada... (ej. z = 4 - x² - y² o 0 ≤ z ≤ 4)"
+            placeholder="Nueva ecuación (ej. z = 4 - x² - y²)"
             placeholderTextColor={COLORS.textSubtle}
             autoCapitalize="none"
             autoCorrect={false}
           />
           {newExprDraft.trim().length > 0 && (
-            <TouchableOpacity style={styles.addCommitBtn} onPress={onCommitNew}>
+            <TactilePressable
+              style={styles.addCommitBtn}
+              hitSlop={4}
+              onPress={onCommitNew}
+              accessibilityLabel="Agregar ecuación"
+            >
               <Ionicons name="checkmark" size={18} color="#FFFFFF" />
-            </TouchableOpacity>
+            </TactilePressable>
           )}
         </View>
         {newExprDraft.trim().length > 0 && (
-          <Text style={styles.prettyPreview}>
-            Vista: {formatMathPretty(newExprDraft)}
-          </Text>
+          <View style={styles.previewPill}>
+            <Text style={styles.prettyPreview}>
+              {formatMathPretty(newExprDraft)}
+            </Text>
+          </View>
         )}
         {newExprError && (
           <View style={styles.errorRow}>
-            <Ionicons name="alert-circle-outline" size={14} color={COLORS.dangerText} />
+            <Ionicons name="alert-circle-outline" size={ICON_SIZE.xs} color={COLORS.dangerText} />
             <Text style={styles.errorText}>{newExprError}</Text>
           </View>
         )}
@@ -283,23 +307,25 @@ export function GeoGebraAlgebraList({
         contentContainerStyle={styles.templateRow}
       >
         {TEMPLATES.map((tpl) => (
-          <TactilePressable
+          <ActionChip
             key={tpl.label}
-            style={styles.templateChip}
+            label={tpl.label}
+            icon="add"
+            compact
             onPress={() => onAddTemplate(tpl.expr, tpl.side)}
-          >
-            <Text style={styles.templateText}>{tpl.label}</Text>
-          </TactilePressable>
+          />
         ))}
       </ScrollView>
     </View>
   );
 }
 
+export const GeoGebraAlgebraList = React.memo(GeoGebraAlgebraListBase);
+
 const styles = StyleSheet.create({
   container: {
-    gap: 8,
-    paddingBottom: 12,
+    gap: SPACING.sm,
+    paddingBottom: SPACING.md,
   },
   rowCard: {
     backgroundColor: COLORS.surface,
@@ -310,10 +336,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   rowCardMuted: {
-    opacity: 0.65,
+    opacity: 0.6,
   },
   rowCardFocused: {
-    borderColor: COLORS.primary,
+    borderColor: COLORS.borderFocus,
     backgroundColor: COLORS.surfaceElevated,
   },
   rowCardError: {
@@ -336,6 +362,13 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 2.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dotInner: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   exprCol: {
     flex: 1,
@@ -351,10 +384,30 @@ const styles = StyleSheet.create({
   prettyExprMuted: {
     color: COLORS.textMuted,
   },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 3,
+  },
   autoLabel: {
     color: COLORS.textSubtle,
-    fontSize: 12,
-    marginTop: 2,
+    fontSize: 11.5,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  sideMiniPill: {
+    backgroundColor: COLORS.surfaceInset,
+    borderRadius: RADII.xs,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  sideMiniText: {
+    color: COLORS.textSecondary,
+    fontSize: 10.5,
+    fontWeight: '700',
   },
   input: {
     color: COLORS.text,
@@ -364,16 +417,25 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     flex: 1,
   },
+  previewPill: {
+    alignSelf: 'flex-start',
+    marginLeft: 46,
+    marginTop: 4,
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
   prettyPreview: {
     color: COLORS.primary,
     fontSize: 12,
     fontFamily: MATH_FONT,
-    marginLeft: 46,
-    marginTop: 2,
+    fontWeight: '700',
   },
   editIconBtn: {
     width: 38,
     height: 38,
+    borderRadius: RADII.sm,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -409,7 +471,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceInset,
     borderRadius: RADII.sm,
     paddingHorizontal: 9,
-    paddingVertical: 6,
+    minHeight: 34,
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
   },
@@ -426,12 +489,12 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   bandPill: {
-    backgroundColor: 'rgba(167, 139, 250, 0.16)',
+    backgroundColor: COLORS.purpleSoft,
     borderRadius: RADII.sm,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderWidth: 1,
-    borderColor: COLORS.purple,
+    borderColor: COLORS.purpleBorder,
   },
   bandPillText: {
     color: COLORS.purple,
@@ -440,24 +503,35 @@ const styles = StyleSheet.create({
   },
   rowActions: {
     flexDirection: 'row',
-    gap: 4,
+    gap: 5,
   },
   actionIconBtn: {
     width: 38,
     height: 36,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceInset,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  deleteIconBtn: {
+    backgroundColor: COLORS.dangerSoft,
+    borderColor: COLORS.dangerBorder,
+  },
   newEntryCard: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.surfaceInset,
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     borderStyle: 'dashed',
     paddingHorizontal: 10,
     paddingVertical: 6,
+  },
+  newEntryCardFocused: {
+    borderStyle: 'solid',
+    borderColor: COLORS.borderFocus,
+    backgroundColor: COLORS.surfaceElevated,
   },
   plusWrap: {
     width: 38,
@@ -467,7 +541,7 @@ const styles = StyleSheet.create({
   },
   addCommitBtn: {
     width: 38,
-    height: 36,
+    height: 38,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.successBg,
     justifyContent: 'center',
@@ -477,19 +551,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     paddingVertical: 4,
-  },
-  templateChip: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 13,
-    minHeight: 36,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  templateText: {
-    color: COLORS.primary,
-    fontSize: 12,
-    fontWeight: '700',
   },
 });

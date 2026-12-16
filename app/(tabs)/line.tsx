@@ -8,8 +8,10 @@ import {
   View,
 } from 'react-native';
 import { GeoGebraMathKeyboard } from '../../src/components/GeoGebraMathKeyboard';
+import { SegmentedControl, SegmentedItem } from '../../src/components/SegmentedControl';
 import { SolidViewport3D } from '../../src/components/SolidViewport3D';
 import { StepByStepGuide } from '../../src/components/StepByStepGuide';
+import { SurfaceCard } from '../../src/components/SurfaceCard';
 import { TactilePressable } from '../../src/components/TactilePressable';
 import {
   buildLineIntegralOverlay3D,
@@ -23,8 +25,9 @@ import {
   smartBackspace,
 } from '../../src/domains/MathParser';
 import { useDebouncedValue } from '../../src/state/useDebouncedValue';
-import { useWorkspace } from '../../src/state/WorkspaceContext';
-import { COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
+import { useLineWorkspace } from '../../src/state/WorkspaceContext';
+import { getDevicePerformanceProfile } from '../../src/theme/deviceTier';
+import { COLORS, ICON_SIZE, MATH_FONT, RADII, SPACING, TYPOGRAPHY } from '../../src/theme/tokens';
 import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
 
 type LineFieldKey =
@@ -38,13 +41,19 @@ type LineFieldKey =
   | 'qExpr'
   | 'rExpr';
 
+const LINE_MODE_ITEMS: Array<SegmentedItem<LineIntegralMode>> = [
+  { key: 'scalar', label: 'Escalar (∫ f ds)' },
+  { key: 'vector', label: 'Vectorial (∫ F·dr)' },
+];
+
 export default function LineIntegralsScreen() {
+  const perfProfile = useMemo(() => getDevicePerformanceProfile(), []);
   const {
     lineIntegralSpec,
     setLineIntegralSpec,
     activeLinePresetId,
     loadLinePreset,
-  } = useWorkspace();
+  } = useLineWorkspace();
 
   const [focusedField, setFocusedField] = useState<LineFieldKey>('xExpr');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -56,7 +65,6 @@ export default function LineIntegralsScreen() {
   const cursorMapRef = useRef<Partial<Record<LineFieldKey, number>>>({});
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
-  // Prevent orphaned focusedField when switching between scalar and vector
   useEffect(() => {
     if (
       lineIntegralSpec.mode === 'scalar' &&
@@ -79,8 +87,8 @@ export default function LineIntegralsScreen() {
   );
 
   const lineOverlay = useMemo(
-    () => buildLineIntegralOverlay3D(lineDebounce.value, 96),
-    [lineDebounce.value]
+    () => buildLineIntegralOverlay3D(lineDebounce.value, perfProfile.lineCurveSamples),
+    [lineDebounce.value, perfProfile.lineCurveSamples]
   );
 
   const getFieldValue = (key: LineFieldKey): string => {
@@ -187,17 +195,20 @@ export default function LineIntegralsScreen() {
     key: LineFieldKey,
     label: string,
     placeholder: string,
-    accentColor = COLORS.primary
+    accentColor: string = COLORS.primary
   ) => {
     const val = getFieldValue(key);
     const isFocused = focusedField === key && keyboardVisible;
     return (
       <View style={styles.fieldRow}>
-        <View style={[styles.fieldLabelPill, { borderColor: accentColor }]}>
+        <View style={[styles.fieldLabelPill, { borderColor: `${accentColor}66`, backgroundColor: `${accentColor}14` }]}>
           <Text style={[styles.fieldLabelText, { color: accentColor }]}>{label}</Text>
         </View>
         <TextInput
-          style={[styles.mathInput, isFocused && styles.mathInputFocused]}
+          style={[
+            styles.mathInput,
+            isFocused && { borderColor: accentColor, backgroundColor: COLORS.surfaceElevated },
+          ]}
           value={isFocused ? val : formatMathPretty(val)}
           placeholder={placeholder}
           placeholderTextColor={COLORS.textSubtle}
@@ -217,21 +228,21 @@ export default function LineIntegralsScreen() {
   const legendNode = (
     <View style={styles.legendRow}>
       <View style={styles.legendChip}>
-        <View style={[styles.legendDot, { backgroundColor: '#38BDF8' }]} />
+        <View style={[styles.legendDot, { backgroundColor: COLORS.primary }]} />
         <Text style={styles.legendText}>Curva C</Text>
       </View>
       <View style={styles.legendChip}>
-        <View style={[styles.legendDot, { backgroundColor: '#FBBF24' }]} />
+        <View style={[styles.legendDot, { backgroundColor: COLORS.warning }]} />
         <Text style={styles.legendText}>Orientación r&apos;(t)</Text>
       </View>
       {lineIntegralSpec.mode === 'vector' ? (
         <>
           <View style={styles.legendChip}>
-            <View style={[styles.legendDot, { backgroundColor: '#34D399' }]} />
+            <View style={[styles.legendDot, { backgroundColor: COLORS.success }]} />
             <Text style={styles.legendText}>+ Trabajo</Text>
           </View>
           <View style={styles.legendChip}>
-            <View style={[styles.legendDot, { backgroundColor: '#FB7185' }]} />
+            <View style={[styles.legendDot, { backgroundColor: COLORS.danger }]} />
             <Text style={styles.legendText}>− Trabajo</Text>
           </View>
         </>
@@ -245,7 +256,7 @@ export default function LineIntegralsScreen() {
   );
 
   const resultNode = result.isValid ? (
-    <View style={styles.resultCard}>
+    <SurfaceCard elevated style={styles.resultCard}>
       <View style={styles.resultTopRow}>
         <Text style={styles.resultNotation}>
           {lineIntegralSpec.mode === 'scalar'
@@ -270,7 +281,7 @@ export default function LineIntegralsScreen() {
         </View>
       </View>
 
-      <View style={styles.resultValueRow}>
+      <View style={styles.resultValueBox}>
         <Text style={styles.resultValue}>
           ≈ {result.value.toFixed(5)}
         </Text>
@@ -287,16 +298,16 @@ export default function LineIntegralsScreen() {
         result.isClosedCurve &&
         Math.abs(result.value) < 1e-4 && (
           <View style={styles.conservativeNote}>
-            <Ionicons name="checkmark-circle" size={15} color={COLORS.success} />
+            <Ionicons name="checkmark-circle" size={ICON_SIZE.sm} color={COLORS.success} />
             <Text style={styles.conservativeText}>
               Circulación nula — compatible con campo conservativo
             </Text>
           </View>
         )}
-    </View>
+    </SurfaceCard>
   ) : (
     <View style={styles.errorCard}>
-      <Ionicons name="alert-circle" size={18} color={COLORS.dangerText} />
+      <Ionicons name="alert-circle" size={ICON_SIZE.md} color={COLORS.dangerText} />
       <Text style={styles.errorText}>{result.error}</Text>
     </View>
   );
@@ -343,223 +354,207 @@ export default function LineIntegralsScreen() {
           )}
 
           {/* Classic Presets Strip */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.presetsStrip}
-        >
-          {LINE_INTEGRAL_PRESETS.map((preset) => {
-            const active = activeLinePresetId === preset.id;
-            return (
-              <TactilePressable
-                key={preset.id}
-                style={[styles.presetChip, active && styles.presetChipActive]}
-                onPress={() => {
-                  loadLinePreset(preset);
-                  lineDebounce.flush();
-                }}
-              >
-                <View style={styles.presetHeader}>
-                  <Text style={[styles.presetBadge, preset.mode === 'vector' && styles.presetBadgeVec]}>
-                    {preset.mode === 'scalar' ? '∫ f ds' : '∫ F·dr'}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.presetsStrip}
+          >
+            {LINE_INTEGRAL_PRESETS.map((preset) => {
+              const active = activeLinePresetId === preset.id;
+              return (
+                <TactilePressable
+                  key={preset.id}
+                  scaleTo={0.96}
+                  style={[styles.presetChip, active && styles.presetChipActive]}
+                  onPress={() => {
+                    loadLinePreset(preset);
+                    lineDebounce.flush();
+                  }}
+                >
+                  <View style={styles.presetHeader}>
+                    <View
+                      style={[
+                        styles.presetBadgePill,
+                        preset.mode === 'vector' && styles.presetBadgePillVec,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.presetBadge,
+                          preset.mode === 'vector' && styles.presetBadgeVec,
+                        ]}
+                      >
+                        {preset.mode === 'scalar' ? '∫ f ds' : '∫ F·dr'}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.presetTitle, active && styles.presetTitleActive]}>
+                    {preset.title}
+                  </Text>
+                  <Text style={styles.presetSub} numberOfLines={1}>
+                    {preset.subtitle}
+                  </Text>
+                </TactilePressable>
+              );
+            })}
+          </ScrollView>
+
+          {/* Scalar vs Vector Mode Switch */}
+          <SegmentedControl
+            items={LINE_MODE_ITEMS}
+            value={lineIntegralSpec.mode}
+            onChange={switchMode}
+          />
+
+          {/* Live Result Card */}
+          {!isSplitView && resultNode}
+
+          {/* Key Numbers of Curve */}
+          {result.isValid && result.metrics && (
+            <SurfaceCard kicker="Geometría de trayectoria" title="Números clave de la curva C">
+              <View style={styles.curveMetricsGrid}>
+                <View style={styles.curveMetricItem}>
+                  <Text style={styles.curveMetricLabel}>Inicio r(a)</Text>
+                  <Text style={[styles.curveMetricVal, { color: COLORS.success }]}>
+                    ({Number(result.metrics.startPoint[0].toFixed(2))},{' '}
+                    {Number(result.metrics.startPoint[1].toFixed(2))},{' '}
+                    {Number(result.metrics.startPoint[2].toFixed(2))})
                   </Text>
                 </View>
-                <Text style={[styles.presetTitle, active && styles.presetTitleActive]}>
-                  {preset.title}
-                </Text>
-                <Text style={styles.presetSub} numberOfLines={1}>
-                  {preset.subtitle}
-                </Text>
-              </TactilePressable>
-            );
-          })}
+                <View style={styles.curveMetricItem}>
+                  <Text style={styles.curveMetricLabel}>Fin r(b)</Text>
+                  <Text style={[styles.curveMetricVal, { color: COLORS.pink }]}>
+                    ({Number(result.metrics.endPoint[0].toFixed(2))},{' '}
+                    {Number(result.metrics.endPoint[1].toFixed(2))},{' '}
+                    {Number(result.metrics.endPoint[2].toFixed(2))})
+                  </Text>
+                </View>
+                <View style={styles.curveMetricItem}>
+                  <Text style={styles.curveMetricLabel}>Longitud L</Text>
+                  <Text style={styles.curveMetricVal}>
+                    {Number(result.arcLength.toFixed(4))} u
+                  </Text>
+                </View>
+                <View style={styles.curveMetricItem}>
+                  <Text style={styles.curveMetricLabel}>Rapidez ‖r&apos;‖</Text>
+                  <Text style={styles.curveMetricVal}>
+                    [{Number(result.metrics.minSpeed.toFixed(2))},{' '}
+                    {Number(result.metrics.maxSpeed.toFixed(2))}]
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.curveBoundsText}>
+                X [{Number(result.metrics.actualBounds.minX.toFixed(2))},{' '}
+                {Number(result.metrics.actualBounds.maxX.toFixed(2))}] · Y [
+                {Number(result.metrics.actualBounds.minY.toFixed(2))},{' '}
+                {Number(result.metrics.actualBounds.maxY.toFixed(2))}] · Z [
+                {Number(result.metrics.actualBounds.minZ.toFixed(2))},{' '}
+                {Number(result.metrics.actualBounds.maxZ.toFixed(2))}]
+              </Text>
+            </SurfaceCard>
+          )}
+
+          {/* Curve Parameterization Card */}
+          <SurfaceCard kicker="Curva paramétrica" title="Parametrización r(t)">
+            {renderMathInput('xExpr', 'x(t)', 'cos(t)', COLORS.axisX)}
+            {renderMathInput('yExpr', 'y(t)', 'sin(t)', COLORS.axisY)}
+            {renderMathInput('zExpr', 'z(t)', 't', COLORS.axisZ)}
+
+            <View style={styles.intervalRow}>
+              <Text style={styles.intervalLabel}>t ∈ [</Text>
+              <TextInput
+                style={[
+                  styles.boundInput,
+                  focusedField === 'tMin' && keyboardVisible && styles.mathInputFocused,
+                ]}
+                value={
+                  focusedField === 'tMin' && keyboardVisible
+                    ? lineIntegralSpec.curve.tMin
+                    : formatMathPretty(lineIntegralSpec.curve.tMin)
+                }
+                placeholder="0"
+                placeholderTextColor={COLORS.textSubtle}
+                autoCapitalize="none"
+                autoCorrect={false}
+                showSoftInputOnFocus={useSystemKeyboard}
+                onFocus={() => handleFieldFocus('tMin')}
+                onSelectionChange={(e) => {
+                  cursorMapRef.current.tMin = e.nativeEvent.selection.start;
+                }}
+                onChangeText={(txt) => setFieldValue('tMin', txt)}
+              />
+              <Text style={styles.intervalLabel}>,</Text>
+              <TextInput
+                style={[
+                  styles.boundInput,
+                  focusedField === 'tMax' && keyboardVisible && styles.mathInputFocused,
+                ]}
+                value={
+                  focusedField === 'tMax' && keyboardVisible
+                    ? lineIntegralSpec.curve.tMax
+                    : formatMathPretty(lineIntegralSpec.curve.tMax)
+                }
+                placeholder="2*pi"
+                placeholderTextColor={COLORS.textSubtle}
+                autoCapitalize="none"
+                autoCorrect={false}
+                showSoftInputOnFocus={useSystemKeyboard}
+                onFocus={() => handleFieldFocus('tMax')}
+                onSelectionChange={(e) => {
+                  cursorMapRef.current.tMax = e.nativeEvent.selection.start;
+                }}
+                onChangeText={(txt) => setFieldValue('tMax', txt)}
+              />
+              <Text style={styles.intervalLabel}>]</Text>
+            </View>
+          </SurfaceCard>
+
+          {/* Integrand / Vector Field Card */}
+          <SurfaceCard
+            kicker={lineIntegralSpec.mode === 'scalar' ? 'Campo escalar' : 'Campo vectorial'}
+            title={
+              lineIntegralSpec.mode === 'scalar'
+                ? 'Función f(x, y, z)'
+                : 'F(x, y, z) = (P, Q, R)'
+            }
+          >
+            {lineIntegralSpec.mode === 'scalar' ? (
+              renderMathInput('scalarIntegrand', 'f', '1', COLORS.primary)
+            ) : (
+              <>
+                {renderMathInput('pExpr', 'P (î)', '-y', COLORS.axisX)}
+                {renderMathInput('qExpr', 'Q (ĵ)', 'x', COLORS.axisY)}
+                {renderMathInput('rExpr', 'R (k̂)', '0', COLORS.axisZ)}
+              </>
+            )}
+          </SurfaceCard>
+
+          {/* Step by Step Guide */}
+          {result.isValid && result.steps.length > 0 && (
+            <StepByStepGuide
+              title="Procedimiento de integral de línea"
+              steps={result.steps}
+              defaultExpanded={true}
+              defaultMode="guided"
+            />
+          )}
         </ScrollView>
 
-        {/* Scalar vs Vector Mode Switch */}
-        <View style={styles.modeSwitch}>
-          <TactilePressable
-            style={[
-              styles.modeBtn,
-              lineIntegralSpec.mode === 'scalar' && styles.modeBtnActive,
-            ]}
-            onPress={() => switchMode('scalar')}
-          >
-            <Text
-              style={[
-                styles.modeBtnText,
-                lineIntegralSpec.mode === 'scalar' && styles.modeBtnTextActive,
-              ]}
-            >
-              Escalar (∫ f ds)
-            </Text>
-          </TactilePressable>
-          <TactilePressable
-            style={[
-              styles.modeBtn,
-              lineIntegralSpec.mode === 'vector' && styles.modeBtnActive,
-            ]}
-            onPress={() => switchMode('vector')}
-          >
-            <Text
-              style={[
-                styles.modeBtnText,
-                lineIntegralSpec.mode === 'vector' && styles.modeBtnTextActive,
-              ]}
-            >
-              Vectorial (∫ F·dr)
-            </Text>
-          </TactilePressable>
-        </View>
-
-        {/* Live Result Card */}
-        {!isSplitView && resultNode}
-
-        {/* Key Numbers of Curve */}
-        {result.isValid && result.metrics && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Números clave de la curva C</Text>
-            <View style={styles.curveMetricsGrid}>
-              <View style={styles.curveMetricItem}>
-                <Text style={styles.curveMetricLabel}>Inicio r(a)</Text>
-                <Text style={[styles.curveMetricVal, { color: COLORS.success }]}>
-                  ({Number(result.metrics.startPoint[0].toFixed(2))},{' '}
-                  {Number(result.metrics.startPoint[1].toFixed(2))},{' '}
-                  {Number(result.metrics.startPoint[2].toFixed(2))})
-                </Text>
-              </View>
-              <View style={styles.curveMetricItem}>
-                <Text style={styles.curveMetricLabel}>Fin r(b)</Text>
-                <Text style={[styles.curveMetricVal, { color: COLORS.pink }]}>
-                  ({Number(result.metrics.endPoint[0].toFixed(2))},{' '}
-                  {Number(result.metrics.endPoint[1].toFixed(2))},{' '}
-                  {Number(result.metrics.endPoint[2].toFixed(2))})
-                </Text>
-              </View>
-              <View style={styles.curveMetricItem}>
-                <Text style={styles.curveMetricLabel}>Longitud L</Text>
-                <Text style={styles.curveMetricVal}>
-                  {Number(result.arcLength.toFixed(4))} u
-                </Text>
-              </View>
-              <View style={styles.curveMetricItem}>
-                <Text style={styles.curveMetricLabel}>Rapidez ‖r&apos;‖</Text>
-                <Text style={styles.curveMetricVal}>
-                  [{Number(result.metrics.minSpeed.toFixed(2))},{' '}
-                  {Number(result.metrics.maxSpeed.toFixed(2))}]
-                </Text>
-              </View>
-            </View>
-            <Text style={styles.curveBoundsText}>
-              Rangos: X [{Number(result.metrics.actualBounds.minX.toFixed(2))},{' '}
-              {Number(result.metrics.actualBounds.maxX.toFixed(2))}] · Y [
-              {Number(result.metrics.actualBounds.minY.toFixed(2))},{' '}
-              {Number(result.metrics.actualBounds.maxY.toFixed(2))}] · Z [
-              {Number(result.metrics.actualBounds.minZ.toFixed(2))},{' '}
-              {Number(result.metrics.actualBounds.maxZ.toFixed(2))}]
-            </Text>
-          </View>
-        )}
-
-        {/* Curve Parameterization Card */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Parametrización de la curva r(t)</Text>
-          {renderMathInput('xExpr', 'x(t) =', 'cos(t)', '#F87171')}
-          {renderMathInput('yExpr', 'y(t) =', 'sin(t)', '#34D399')}
-          {renderMathInput('zExpr', 'z(t) =', 't', '#38BDF8')}
-
-          <View style={styles.intervalRow}>
-            <Text style={styles.intervalLabel}>t ∈ [</Text>
-            <TextInput
-              style={[
-                styles.boundInput,
-                focusedField === 'tMin' && keyboardVisible && styles.mathInputFocused,
-              ]}
-              value={
-                focusedField === 'tMin' && keyboardVisible
-                  ? lineIntegralSpec.curve.tMin
-                  : formatMathPretty(lineIntegralSpec.curve.tMin)
-              }
-              placeholder="0"
-              placeholderTextColor={COLORS.textSubtle}
-              autoCapitalize="none"
-              autoCorrect={false}
-              showSoftInputOnFocus={useSystemKeyboard}
-              onFocus={() => handleFieldFocus('tMin')}
-              onSelectionChange={(e) => {
-                cursorMapRef.current.tMin = e.nativeEvent.selection.start;
-              }}
-              onChangeText={(txt) => setFieldValue('tMin', txt)}
-            />
-            <Text style={styles.intervalLabel}>,</Text>
-            <TextInput
-              style={[
-                styles.boundInput,
-                focusedField === 'tMax' && keyboardVisible && styles.mathInputFocused,
-              ]}
-              value={
-                focusedField === 'tMax' && keyboardVisible
-                  ? lineIntegralSpec.curve.tMax
-                  : formatMathPretty(lineIntegralSpec.curve.tMax)
-              }
-              placeholder="2*pi"
-              placeholderTextColor={COLORS.textSubtle}
-              autoCapitalize="none"
-              autoCorrect={false}
-              showSoftInputOnFocus={useSystemKeyboard}
-              onFocus={() => handleFieldFocus('tMax')}
-              onSelectionChange={(e) => {
-                cursorMapRef.current.tMax = e.nativeEvent.selection.start;
-              }}
-              onChangeText={(txt) => setFieldValue('tMax', txt)}
-            />
-            <Text style={styles.intervalLabel}>]</Text>
-          </View>
-        </View>
-
-        {/* Integrand / Vector Field Card */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>
-            {lineIntegralSpec.mode === 'scalar'
-              ? 'Función escalar f(x, y, z)'
-              : 'Campo vectorial F(x, y, z) = (P, Q, R)'}
-          </Text>
-          {lineIntegralSpec.mode === 'scalar' ? (
-            renderMathInput('scalarIntegrand', 'f =', '1', COLORS.primary)
-          ) : (
-            <>
-              {renderMathInput('pExpr', 'P (î) =', '-y', '#F87171')}
-              {renderMathInput('qExpr', 'Q (ĵ) =', 'x', '#34D399')}
-              {renderMathInput('rExpr', 'R (k̂) =', '0', '#38BDF8')}
-            </>
-          )}
-        </View>
-
-        {/* Step by Step Guide */}
-        {result.isValid && result.steps.length > 0 && (
-          <StepByStepGuide
-            title="Procedimiento de integral de línea"
-            steps={result.steps}
-            defaultExpanded={true}
-            defaultMode="guided"
-          />
-        )}
-      </ScrollView>
-
-      <GeoGebraMathKeyboard
-        visible={keyboardVisible}
-        mode="line"
-        onInsert={handleInsertToken}
-        onBackspace={handleBackspace}
-        onClear={handleClear}
-        onMoveCursor={handleMoveCursor}
-        onSubmit={handleSubmitField}
-        onHide={() => {
-          lineDebounce.flush();
-          setKeyboardVisible(false);
-        }}
-        useSystemKeyboard={useSystemKeyboard}
-        onToggleSystemKeyboard={() => setUseSystemKeyboard((v) => !v)}
-      />
+        <GeoGebraMathKeyboard
+          visible={keyboardVisible}
+          mode="line"
+          onInsert={handleInsertToken}
+          onBackspace={handleBackspace}
+          onClear={handleClear}
+          onMoveCursor={handleMoveCursor}
+          onSubmit={handleSubmitField}
+          onHide={() => {
+            lineDebounce.flush();
+            setKeyboardVisible(false);
+          }}
+          useSystemKeyboard={useSystemKeyboard}
+          onToggleSystemKeyboard={() => setUseSystemKeyboard((v) => !v)}
+        />
       </View>
     </View>
   );
@@ -575,7 +570,7 @@ const styles = StyleSheet.create({
   },
   leftSplitPane: {
     flex: 1,
-    padding: 12,
+    padding: SPACING.md,
     gap: 10,
   },
   stackedPane: {
@@ -590,7 +585,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    padding: 12,
+    padding: SPACING.md,
     gap: 10,
     paddingBottom: 28,
   },
@@ -625,21 +620,30 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   presetChip: {
-    width: 152,
+    width: 156,
     backgroundColor: COLORS.surface,
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.border,
     padding: 10,
-    gap: 3,
+    gap: 4,
   },
   presetChipActive: {
     borderColor: COLORS.primary,
-    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    backgroundColor: COLORS.primarySoft,
   },
   presetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  presetBadgePill: {
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  presetBadgePillVec: {
+    backgroundColor: COLORS.successSoft,
   },
   presetBadge: {
     color: COLORS.primary,
@@ -662,40 +666,9 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontSize: 11,
   },
-  modeSwitch: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 4,
-    gap: 4,
-  },
-  modeBtn: {
-    flex: 1,
-    minHeight: 38,
-    borderRadius: RADII.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modeBtnActive: {
-    backgroundColor: COLORS.primaryBg,
-  },
-  modeBtnText: {
-    color: COLORS.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  modeBtnTextActive: {
-    color: '#FFFFFF',
-  },
   resultCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    padding: 12,
-    gap: 8,
+    marginBottom: 0,
+    gap: 10,
   },
   resultTopRow: {
     flexDirection: 'row',
@@ -715,7 +688,9 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   closedBadge: {
-    backgroundColor: 'rgba(167, 139, 250, 0.16)',
+    backgroundColor: COLORS.purpleSoft,
+    borderWidth: 1,
+    borderColor: COLORS.purpleBorder,
     borderRadius: RADII.pill,
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -726,7 +701,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   arcBadge: {
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.surfaceInset,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADII.pill,
     paddingHorizontal: 9,
     paddingVertical: 3,
@@ -735,31 +712,37 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 11,
     fontWeight: '700',
+    fontFamily: MATH_FONT,
     fontVariant: ['tabular-nums'],
   },
-  resultValueRow: {
+  resultValueBox: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: 8,
+    backgroundColor: COLORS.surfaceInset,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   resultValue: {
-    color: COLORS.text,
+    ...TYPOGRAPHY.metricValue,
     fontSize: 22,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
   },
   exactPill: {
-    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    backgroundColor: COLORS.primarySoft,
     borderWidth: 1,
-    borderColor: COLORS.primary,
+    borderColor: COLORS.primaryBorder,
     borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
   },
   exactText: {
     color: COLORS.primary,
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '800',
     fontFamily: MATH_FONT,
   },
@@ -767,10 +750,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(52, 211, 153, 0.14)',
+    backgroundColor: COLORS.successSoft,
+    borderWidth: 1,
+    borderColor: COLORS.successBorder,
     borderRadius: RADII.sm,
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 7,
   },
   conservativeText: {
     color: COLORS.success,
@@ -782,9 +767,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    backgroundColor: COLORS.dangerSoft,
     borderWidth: 1,
-    borderColor: COLORS.danger,
+    borderColor: COLORS.dangerBorder,
     borderRadius: RADII.md,
     padding: 12,
   },
@@ -794,85 +779,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     flex: 1,
   },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 12,
-    gap: 8,
-  },
-  cardTitle: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: '700',
-    marginBottom: 2,
-  },
-  fieldRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  fieldLabelPill: {
-    minWidth: 68,
-    height: 40,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-  },
-  fieldLabelText: {
-    fontSize: 13,
-    fontWeight: '800',
-    fontFamily: MATH_FONT,
-  },
-  mathInput: {
-    flex: 1,
-    height: 40,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.surfaceInset,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    color: COLORS.text,
-    paddingHorizontal: 12,
-    fontSize: 15,
-    fontFamily: MATH_FONT,
-  },
-  mathInputFocused: {
-    borderColor: COLORS.primary,
-    backgroundColor: '#0A1628',
-  },
-  intervalRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 2,
-  },
-  intervalLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 15,
-    fontWeight: '700',
-    fontFamily: MATH_FONT,
-  },
-  boundInput: {
-    flex: 1,
-    height: 38,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.surfaceInset,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    color: COLORS.text,
-    paddingHorizontal: 10,
-    textAlign: 'center',
-    fontSize: 14,
-    fontFamily: MATH_FONT,
-  },
   curveMetricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+    marginBottom: 8,
   },
   curveMetricItem: {
     flex: 1,
@@ -881,13 +792,13 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     gap: 2,
   },
   curveMetricLabel: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
+    ...TYPOGRAPHY.kicker,
+    fontSize: 10,
   },
   curveMetricVal: {
     color: COLORS.text,
@@ -897,9 +808,72 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   curveBoundsText: {
-    color: COLORS.textSecondary,
-    fontSize: 11.5,
+    color: COLORS.textMuted,
+    fontSize: 11,
     fontFamily: MATH_FONT,
     fontVariant: ['tabular-nums'],
+  },
+  fieldRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  fieldLabelPill: {
+    minWidth: 68,
+    minHeight: 40,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  fieldLabelText: {
+    fontSize: 12,
+    fontWeight: '800',
+    fontFamily: MATH_FONT,
+  },
+  mathInput: {
+    flex: 1,
+    backgroundColor: COLORS.surfaceInset,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    color: COLORS.text,
+    paddingHorizontal: 11,
+    minHeight: 42,
+    fontSize: 14,
+    fontWeight: '600',
+    fontFamily: MATH_FONT,
+  },
+  mathInputFocused: {
+    borderColor: COLORS.borderFocus,
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  intervalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  intervalLabel: {
+    color: COLORS.textSecondary,
+    fontSize: 14,
+    fontWeight: '700',
+    fontFamily: MATH_FONT,
+  },
+  boundInput: {
+    flex: 1,
+    backgroundColor: COLORS.surfaceInset,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    color: COLORS.text,
+    paddingHorizontal: 10,
+    minHeight: 40,
+    fontSize: 14,
+    fontWeight: '600',
+    fontFamily: MATH_FONT,
+    textAlign: 'center',
   },
 });

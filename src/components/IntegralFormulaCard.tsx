@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { IntegralResult, IntegralSpec } from '../domains/IntegralCalculus';
 import { formatMathPretty } from '../domains/MathParser';
-import { COLORS, MATH_FONT, RADII } from '../theme/tokens';
+import { COLORS, ICON_SIZE, MATH_FONT, RADII, TYPOGRAPHY } from '../theme/tokens';
+import { SurfaceCard } from './SurfaceCard';
+import { TactilePressable } from './TactilePressable';
 
 export type FormulaFieldKey =
   | 'outerMin'
@@ -22,7 +24,7 @@ interface IntegralFormulaCardProps {
   onSelectField?: (field: FormulaFieldKey) => void;
 }
 
-export function IntegralFormulaCard({
+function IntegralFormulaCardBase({
   spec,
   result,
   hideResult = false,
@@ -38,29 +40,34 @@ export function IntegralFormulaCard({
 
   const renderBound = (field: FormulaFieldKey, rawVal: string, accent: string) => {
     const isFocused = activeField === field;
-    const text = rawVal.trim() ? formatMathPretty(rawVal) : '?';
+    const isEmpty = !rawVal.trim();
+    const text = isEmpty ? '?' : formatMathPretty(rawVal);
+
     if (!onSelectField) {
       return <Text style={[styles.boundText, { color: accent }]}>{text}</Text>;
     }
     return (
-      <TouchableOpacity
+      <TactilePressable
+        hitSlop={4}
+        scaleTo={0.94}
         style={[
           styles.boundTouch,
-          isFocused && { borderColor: accent, backgroundColor: `${accent}22` },
+          isEmpty && styles.boundEmpty,
+          isFocused && { borderColor: accent, backgroundColor: `${accent}26` },
         ]}
         onPress={() => onSelectField(field)}
+        accessibilityLabel={`Editar límite ${field}`}
       >
         <Text style={[styles.boundText, { color: accent }]}>{text}</Text>
-      </TouchableOpacity>
+      </TactilePressable>
     );
   };
 
   return (
-    <View style={styles.card}>
-      <Text style={styles.caption}>
-        {hideResult ? 'Vista previa de tu integral' : 'Integral planteada'}
-      </Text>
-
+    <SurfaceCard
+      elevated
+      kicker={hideResult ? 'Vista previa en vivo' : 'Integral planteada'}
+    >
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -86,8 +93,9 @@ export function IntegralFormulaCard({
           </View>
         )}
 
-        <TouchableOpacity
-          activeOpacity={onSelectField ? 0.75 : 1}
+        <TactilePressable
+          disabled={!onSelectField}
+          scaleTo={0.98}
           onPress={() => onSelectField?.('integrand')}
           style={[
             styles.integrandWrap,
@@ -103,7 +111,7 @@ export function IntegralFormulaCard({
             </View>
           )}
           <Text style={styles.diffText}> {diffStr}</Text>
-        </TouchableOpacity>
+        </TactilePressable>
       </ScrollView>
 
       {!hideResult && result && (
@@ -122,40 +130,26 @@ export function IntegralFormulaCard({
             </View>
           ) : (
             <View style={styles.errorBox}>
-              <Ionicons name="alert-circle-outline" size={16} color={COLORS.dangerText} />
+              <Ionicons name="alert-circle-outline" size={ICON_SIZE.sm} color={COLORS.dangerText} />
               <Text style={styles.errorText}>{result.error}</Text>
             </View>
           )}
 
           {result.warnings.map((w, idx) => (
             <View key={idx} style={styles.warningRow}>
-              <Ionicons name="warning-outline" size={14} color={COLORS.warning} />
+              <Ionicons name="warning-outline" size={ICON_SIZE.xs} color={COLORS.warning} />
               <Text style={styles.warningText}>{w}</Text>
             </View>
           ))}
         </>
       )}
-    </View>
+    </SurfaceCard>
   );
 }
 
+export const IntegralFormulaCard = React.memo(IntegralFormulaCardBase);
+
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    padding: 12,
-    marginBottom: 10,
-  },
-  caption: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 8,
-  },
   formulaRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -163,46 +157,51 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceInset,
     borderRadius: RADII.md,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderStrong,
     minWidth: '100%',
   },
   intBlock: {
     alignItems: 'center',
-    minWidth: 32,
+    minWidth: 34,
+    gap: 2,
   },
   boundTouch: {
-    borderRadius: 6,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     borderWidth: 1,
     borderColor: 'transparent',
   },
+  boundEmpty: {
+    borderStyle: 'dashed',
+    borderColor: COLORS.borderStrong,
+  },
   boundText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
     fontFamily: MATH_FONT,
   },
   intSymbol: {
     color: COLORS.text,
-    fontSize: 28,
-    lineHeight: 30,
+    fontSize: 30,
+    lineHeight: 32,
     fontWeight: '300',
   },
   integrandWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     marginLeft: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: 'transparent',
   },
   integrandActive: {
     borderColor: COLORS.primary,
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    backgroundColor: COLORS.primarySoft,
   },
   integrandText: {
     color: COLORS.text,
@@ -211,13 +210,13 @@ const styles = StyleSheet.create({
     fontFamily: MATH_FONT,
   },
   jacBadge: {
-    backgroundColor: 'rgba(251, 191, 36, 0.16)',
-    borderRadius: 6,
+    backgroundColor: COLORS.warningSoft,
+    borderRadius: RADII.xs,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    marginLeft: 4,
+    marginLeft: 5,
     borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.45)',
+    borderColor: COLORS.warningBorder,
   },
   jacText: {
     color: COLORS.warning,
@@ -236,23 +235,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: 'rgba(4, 120, 87, 0.16)',
+    backgroundColor: COLORS.successSoft,
     borderRadius: RADII.md,
     padding: 12,
     borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.4)',
+    borderColor: COLORS.successBorder,
   },
   resultLabel: {
+    ...TYPOGRAPHY.kicker,
     color: COLORS.success,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
+    marginBottom: 2,
   },
   resultValue: {
-    color: COLORS.text,
+    ...TYPOGRAPHY.metricValue,
     fontSize: 22,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
   },
   hintPill: {
     backgroundColor: COLORS.successBg,
@@ -271,11 +267,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    backgroundColor: COLORS.dangerSoft,
     borderRadius: RADII.sm,
     padding: 10,
     borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.4)',
+    borderColor: COLORS.dangerBorder,
   },
   errorText: {
     color: COLORS.dangerText,

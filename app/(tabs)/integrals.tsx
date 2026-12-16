@@ -6,16 +6,18 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { ActionChip } from '../../src/components/ActionChip';
 import { GeoGebraMathKeyboard } from '../../src/components/GeoGebraMathKeyboard';
 import {
   FormulaFieldKey,
   IntegralFormulaCard,
 } from '../../src/components/IntegralFormulaCard';
+import { SegmentedControl, SegmentedItem } from '../../src/components/SegmentedControl';
 import { SolidViewport3D } from '../../src/components/SolidViewport3D';
 import { StepByStepGuide } from '../../src/components/StepByStepGuide';
+import { SurfaceCard } from '../../src/components/SurfaceCard';
 import { TactilePressable } from '../../src/components/TactilePressable';
 import {
   CoordinateSystem,
@@ -35,8 +37,9 @@ import {
   computeSolidKeyMetrics,
 } from '../../src/domains/SolidGeometry';
 import { useDebouncedValue } from '../../src/state/useDebouncedValue';
-import { useWorkspace } from '../../src/state/WorkspaceContext';
-import { COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
+import { useIntegralsWorkspace } from '../../src/state/WorkspaceContext';
+import { getDevicePerformanceProfile } from '../../src/theme/deviceTier';
+import { COLORS, ICON_SIZE, MATH_FONT, RADII, SPACING, TYPOGRAPHY } from '../../src/theme/tokens';
 import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
 
 const ORDERS_BY_MODE: Record<
@@ -71,9 +74,15 @@ const ORDERS_BY_MODE: Record<
   },
 };
 
+const DIM_ITEMS: Array<SegmentedItem<IntegralDimension>> = [
+  { key: 'double', label: '∬ Doble' },
+  { key: 'triple', label: '∭ Triple' },
+];
+
 export default function IntegralsScreen() {
   const router = useRouter();
-  const { integralSpec, setIntegralSpec, viewCurrentIntegralIn3D } = useWorkspace();
+  const perfProfile = useMemo(() => getDevicePerformanceProfile(), []);
+  const { integralSpec, setIntegralSpec, viewCurrentIntegralIn3D } = useIntegralsWorkspace();
   const [focusedField, setFocusedField] = useState<FormulaFieldKey>('middleMax');
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [useSystemKeyboard, setUseSystemKeyboard] = useState(false);
@@ -83,7 +92,6 @@ export default function IntegralsScreen() {
 
   const cursorMapRef = useRef<Partial<Record<FormulaFieldKey, number>>>({});
 
-  // Prevent orphaned focusedField when switching between double and triple
   useEffect(() => {
     if (
       integralSpec.dimension === 'double' &&
@@ -104,11 +112,13 @@ export default function IntegralsScreen() {
   const previewSolid = useMemo(() => {
     if (!showPreview3D) return null;
     try {
-      return buildSolidFromIntegralSpec(previewDebounce.value, { steps: 22 });
+      return buildSolidFromIntegralSpec(previewDebounce.value, {
+        steps: perfProfile.integralPreviewSteps,
+      });
     } catch {
       return null;
     }
-  }, [previewDebounce.value, showPreview3D]);
+  }, [previewDebounce.value, showPreview3D, perfProfile.integralPreviewSteps]);
 
   const previewMetrics = useMemo(
     () => (previewSolid && !previewSolid.isEmpty ? computeSolidKeyMetrics(previewSolid) : null),
@@ -258,6 +268,20 @@ export default function IntegralsScreen() {
     }
   };
 
+  const systemItems: Array<SegmentedItem<CoordinateSystem>> = useMemo(() => {
+    const base: Array<SegmentedItem<CoordinateSystem>> = [
+      { key: 'cartesian', label: 'Cartesianas' },
+      {
+        key: 'cylindrical',
+        label: integralSpec.dimension === 'double' ? 'Polares' : 'Cilíndricas',
+      },
+    ];
+    if (integralSpec.dimension === 'triple') {
+      base.push({ key: 'spherical', label: 'Esféricas' });
+    }
+    return base;
+  }, [integralSpec.dimension]);
+
   const availableOrders =
     ORDERS_BY_MODE[integralSpec.dimension][integralSpec.coordinateSystem];
 
@@ -267,13 +291,13 @@ export default function IntegralsScreen() {
     minKey: FormulaFieldKey,
     maxKey: FormulaFieldKey
   ) => (
-    <View style={styles.limitBlock}>
+    <View style={[styles.limitBlock, { borderLeftColor: accent }]}>
       <Text style={[styles.varHeader, { color: accent }]}>{title}</Text>
       <View style={styles.pairRow}>
         <TextInput
           style={[
             styles.input,
-            focusedField === minKey && { borderColor: accent },
+            focusedField === minKey && { borderColor: accent, backgroundColor: COLORS.surfaceElevated },
           ]}
           value={getFieldValue(minKey)}
           showSoftInputOnFocus={useSystemKeyboard}
@@ -286,11 +310,13 @@ export default function IntegralsScreen() {
           placeholderTextColor={COLORS.textSubtle}
           autoCapitalize="none"
         />
-        <Text style={styles.toText}>≤ {formatMathPretty(title.split('(')[1]?.replace(')', '') || '')} ≤</Text>
+        <Text style={styles.toText}>
+          ≤ {formatMathPretty(title.split('(')[1]?.replace(')', '') || '')} ≤
+        </Text>
         <TextInput
           style={[
             styles.input,
-            focusedField === maxKey && { borderColor: accent },
+            focusedField === maxKey && { borderColor: accent, backgroundColor: COLORS.surfaceElevated },
           ]}
           value={getFieldValue(maxKey)}
           showSoftInputOnFocus={useSystemKeyboard}
@@ -321,228 +347,165 @@ export default function IntegralsScreen() {
       {!isSplitView && formulaNode}
 
       {/* Mode & System Selectors */}
-        <View style={styles.card}>
-          <View style={styles.row}>
-            {(['double', 'triple'] as IntegralDimension[]).map((dim) => (
-              <TouchableOpacity
-                key={dim}
-                style={[styles.segBtn, integralSpec.dimension === dim && styles.segActive]}
-                onPress={() => switchMode(dim, integralSpec.coordinateSystem)}
-              >
-                <Text
-                  style={[
-                    styles.segText,
-                    integralSpec.dimension === dim && styles.segTextActive,
-                  ]}
-                >
-                  {dim === 'double' ? '∬ Doble' : '∭ Triple'}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+      <SurfaceCard kicker="Configuración" title="Dimensión y coordenadas">
+        <SegmentedControl
+          items={DIM_ITEMS}
+          value={integralSpec.dimension}
+          onChange={(dim) => switchMode(dim, integralSpec.coordinateSystem)}
+          compact
+        />
 
-          <View style={[styles.row, { marginTop: 8 }]}>
-            <TouchableOpacity
-              style={[
-                styles.segBtn,
-                integralSpec.coordinateSystem === 'cartesian' && styles.segActive,
-              ]}
-              onPress={() => switchMode(integralSpec.dimension, 'cartesian')}
-            >
-              <Text
-                style={[
-                  styles.segText,
-                  integralSpec.coordinateSystem === 'cartesian' && styles.segTextActive,
-                ]}
-              >
-                Cartesianas
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.segBtn,
-                integralSpec.coordinateSystem === 'cylindrical' && styles.segActive,
-              ]}
-              onPress={() => switchMode(integralSpec.dimension, 'cylindrical')}
-            >
-              <Text
-                style={[
-                  styles.segText,
-                  integralSpec.coordinateSystem === 'cylindrical' && styles.segTextActive,
-                ]}
-              >
-                {integralSpec.dimension === 'double' ? 'Polares' : 'Cilíndricas'}
-              </Text>
-            </TouchableOpacity>
-            {integralSpec.dimension === 'triple' && (
-              <TouchableOpacity
-                style={[
-                  styles.segBtn,
-                  integralSpec.coordinateSystem === 'spherical' && styles.segActive,
-                ]}
-                onPress={() => switchMode('triple', 'spherical')}
-              >
-                <Text
-                  style={[
-                    styles.segText,
-                    integralSpec.coordinateSystem === 'spherical' && styles.segTextActive,
-                  ]}
-                >
-                  Esféricas
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
+        <SegmentedControl
+          items={systemItems}
+          value={integralSpec.coordinateSystem}
+          onChange={(sys) => switchMode(integralSpec.dimension, sys)}
+          compact
+          style={{ marginTop: 8 }}
+        />
 
-          <Text style={[styles.label, { marginTop: 10 }]}>Orden de integración</Text>
-          <View style={styles.orderRow}>
-            {availableOrders.map((o) => (
-              <TouchableOpacity
-                key={o.order}
-                style={[
-                  styles.orderChip,
-                  integralSpec.order === o.order && styles.orderChipActive,
-                ]}
-                onPress={() => switchOrder(o.order)}
-              >
-                <Text
-                  style={[
-                    styles.orderText,
-                    integralSpec.order === o.order && styles.segTextActive,
-                  ]}
-                >
-                  {o.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-
-        {/* Wide stacked limits editor */}
-        <View style={styles.card}>
-          <Text style={styles.label}>Límites de integración e integrando</Text>
-
-          {renderLimitPair(
-            `Externo (${formatMathPretty(integralSpec.limits.outerVar)})`,
-            COLORS.primary,
-            'outerMin',
-            'outerMax'
-          )}
-
-          {renderLimitPair(
-            `Medio (${formatMathPretty(integralSpec.limits.middleVar)})`,
-            COLORS.purple,
-            'middleMin',
-            'middleMax'
-          )}
-
-          {integralSpec.dimension === 'triple' &&
-            renderLimitPair(
-              `Interno (${formatMathPretty(integralSpec.limits.innerVar ?? 'z')})`,
-              COLORS.success,
-              'innerMin',
-              'innerMax'
-            )}
-
-          <View style={styles.limitBlock}>
-            <Text style={styles.varHeader}>Integrando f (usa 1 para volumen)</Text>
-            <TextInput
-              style={[
-                styles.input,
-                focusedField === 'integrand' && { borderColor: COLORS.primary },
-              ]}
-              value={integralSpec.integrand}
-              showSoftInputOnFocus={useSystemKeyboard}
-              onFocus={() => handleFocusField('integrand')}
-              onChangeText={(t) => updateLimit('integrand', t)}
-              onSelectionChange={(e) => {
-                cursorMapRef.current.integrand = e.nativeEvent.selection.start;
-              }}
-              placeholder="1"
-              placeholderTextColor={COLORS.textSubtle}
-              autoCapitalize="none"
+        <Text style={[styles.subLabel, { marginTop: 12 }]}>Orden de integración</Text>
+        <View style={styles.orderRow}>
+          {availableOrders.map((o) => (
+            <ActionChip
+              key={o.order}
+              label={o.label}
+              mono
+              compact
+              active={integralSpec.order === o.order}
+              accentColor={COLORS.purple}
+              activeBg={COLORS.purpleSoft}
+              onPress={() => switchOrder(o.order)}
             />
-          </View>
+          ))}
         </View>
+      </SurfaceCard>
 
-        {/* Actions */}
-        <View style={styles.actionRow}>
-          <TactilePressable
-            style={styles.primaryBtn}
-            onPress={() => {
-              viewCurrentIntegralIn3D();
-              router.push('/(tabs)');
-            }}
-          >
-            <Ionicons name="cube-outline" size={18} color="#FFFFFF" />
-            <Text style={styles.primaryBtnText}>Visualizar en 3D</Text>
-          </TactilePressable>
-
-          <TactilePressable
-            style={styles.secondaryBtn}
-            onPress={() => {
-              setShowPreview3D((p) => !p);
-              setKeyboardVisible(false);
-            }}
-          >
-            <Ionicons
-              name={showPreview3D ? 'eye-off-outline' : 'eye-outline'}
-              size={18}
-              color={COLORS.primary}
-            />
-            <Text style={styles.secondaryBtnText}>
-              {showPreview3D ? 'Ocultar' : 'Vista rápida'}
-            </Text>
-          </TactilePressable>
-        </View>
-
-        {!isSplitView && showPreview3D && previewSolid && (
-          <View style={{ marginBottom: 12 }}>
-            <SolidViewport3D
-              solidModel={previewSolid}
-              keyMarkers={previewMetrics?.keyMarkers}
-              height={215}
-              subtitle="Sólido desde tus límites"
-              isUpdating={previewDebounce.isPending}
-              onInteractChange={(interacting) => {
-                setIsInteracting3D(interacting);
-                if (interacting) setKeyboardVisible(false);
-              }}
-            />
-            {previewMetrics && (
-              <View style={styles.previewStatsRow}>
-                <Text style={styles.previewStatText}>
-                  X: [{Number(previewMetrics.actualBounds.minX.toFixed(2))},{' '}
-                  {Number(previewMetrics.actualBounds.maxX.toFixed(2))}]
-                </Text>
-                <Text style={styles.previewStatText}>
-                  Y: [{Number(previewMetrics.actualBounds.minY.toFixed(2))},{' '}
-                  {Number(previewMetrics.actualBounds.maxY.toFixed(2))}]
-                </Text>
-                <Text style={styles.previewStatText}>
-                  Z: [{Number(previewMetrics.actualBounds.minZ.toFixed(2))},{' '}
-                  {Number(previewMetrics.actualBounds.maxZ.toFixed(2))}]
-                </Text>
-                <Text style={[styles.previewStatText, { color: COLORS.success }]}>
-                  rₘₐₓ ≈ {Number(previewMetrics.maxRadiusXY.toFixed(2))}
-                </Text>
-              </View>
-            )}
-          </View>
+      {/* Wide stacked limits editor */}
+      <SurfaceCard kicker="Dominio e integrando" title="Límites de integración">
+        {renderLimitPair(
+          `Externo (${formatMathPretty(integralSpec.limits.outerVar)})`,
+          COLORS.primary,
+          'outerMin',
+          'outerMax'
         )}
 
-        <StepByStepGuide
-          title="Procedimiento de integración"
-          steps={result.steps}
-          defaultExpanded={true}
-          defaultMode="guided"
-          onStepAction={(id) => {
-            if (id === 'toggle_preview') {
-              setShowPreview3D((p) => !p);
-              setKeyboardVisible(false);
-            }
+        {renderLimitPair(
+          `Medio (${formatMathPretty(integralSpec.limits.middleVar)})`,
+          COLORS.purple,
+          'middleMin',
+          'middleMax'
+        )}
+
+        {integralSpec.dimension === 'triple' &&
+          renderLimitPair(
+            `Interno (${formatMathPretty(integralSpec.limits.innerVar ?? 'z')})`,
+            COLORS.success,
+            'innerMin',
+            'innerMax'
+          )}
+
+        <View style={[styles.limitBlock, { borderLeftColor: COLORS.primary }]}>
+          <Text style={styles.varHeader}>Integrando f (usa 1 para volumen)</Text>
+          <TextInput
+            style={[
+              styles.input,
+              focusedField === 'integrand' && {
+                borderColor: COLORS.primary,
+                backgroundColor: COLORS.surfaceElevated,
+              },
+            ]}
+            value={integralSpec.integrand}
+            showSoftInputOnFocus={useSystemKeyboard}
+            onFocus={() => handleFocusField('integrand')}
+            onChangeText={(t) => updateLimit('integrand', t)}
+            onSelectionChange={(e) => {
+              cursorMapRef.current.integrand = e.nativeEvent.selection.start;
+            }}
+            placeholder="1"
+            placeholderTextColor={COLORS.textSubtle}
+            autoCapitalize="none"
+          />
+        </View>
+      </SurfaceCard>
+
+      {/* Actions */}
+      <View style={styles.actionRow}>
+        <TactilePressable
+          style={styles.primaryBtn}
+          onPress={() => {
+            viewCurrentIntegralIn3D();
+            router.push('/(tabs)');
           }}
-        />
+        >
+          <Ionicons name="cube-outline" size={ICON_SIZE.md} color="#FFFFFF" />
+          <Text style={styles.primaryBtnText}>Visualizar en 3D</Text>
+        </TactilePressable>
+
+        <TactilePressable
+          style={styles.secondaryBtn}
+          onPress={() => {
+            setShowPreview3D((p) => !p);
+            setKeyboardVisible(false);
+          }}
+        >
+          <Ionicons
+            name={showPreview3D ? 'eye-off-outline' : 'eye-outline'}
+            size={ICON_SIZE.md}
+            color={COLORS.primary}
+          />
+          <Text style={styles.secondaryBtnText}>
+            {showPreview3D ? 'Ocultar' : 'Vista rápida'}
+          </Text>
+        </TactilePressable>
+      </View>
+
+      {!isSplitView && showPreview3D && previewSolid && (
+        <View style={{ marginBottom: 12 }}>
+          <SolidViewport3D
+            solidModel={previewSolid}
+            keyMarkers={previewMetrics?.keyMarkers}
+            height={220}
+            subtitle="Sólido desde tus límites"
+            isUpdating={previewDebounce.isPending}
+            onInteractChange={(interacting) => {
+              setIsInteracting3D(interacting);
+              if (interacting) setKeyboardVisible(false);
+            }}
+          />
+          {previewMetrics && (
+            <View style={styles.previewStatsRow}>
+              <Text style={styles.previewStatText}>
+                X: [{Number(previewMetrics.actualBounds.minX.toFixed(2))},{' '}
+                {Number(previewMetrics.actualBounds.maxX.toFixed(2))}]
+              </Text>
+              <Text style={styles.previewStatText}>
+                Y: [{Number(previewMetrics.actualBounds.minY.toFixed(2))},{' '}
+                {Number(previewMetrics.actualBounds.maxY.toFixed(2))}]
+              </Text>
+              <Text style={styles.previewStatText}>
+                Z: [{Number(previewMetrics.actualBounds.minZ.toFixed(2))},{' '}
+                {Number(previewMetrics.actualBounds.maxZ.toFixed(2))}]
+              </Text>
+              <Text style={[styles.previewStatText, { color: COLORS.success }]}>
+                rₘₐₓ ≈ {Number(previewMetrics.maxRadiusXY.toFixed(2))}
+              </Text>
+            </View>
+          )}
+        </View>
+      )}
+
+      <StepByStepGuide
+        title="Procedimiento de integración"
+        steps={result.steps}
+        defaultExpanded={true}
+        defaultMode="guided"
+        onStepAction={(id) => {
+          if (id === 'toggle_preview') {
+            setShowPreview3D((p) => !p);
+            setKeyboardVisible(false);
+          }
+        }}
+      />
     </>
   );
 
@@ -610,7 +573,7 @@ const styles = StyleSheet.create({
   },
   leftSplitPane: {
     flex: 1,
-    padding: 12,
+    padding: SPACING.md,
     gap: 10,
   },
   splitViewportWrap: {
@@ -624,13 +587,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginTop: 6,
+    marginTop: 8,
     backgroundColor: COLORS.surface,
     borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: COLORS.border,
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 7,
   },
   previewStatText: {
     color: COLORS.textSecondary,
@@ -648,82 +611,28 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    padding: 14,
+    padding: SPACING.md + 2,
     paddingBottom: 34,
   },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 12,
-    marginBottom: 10,
-  },
-  label: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    marginBottom: 6,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  segBtn: {
-    flex: 1,
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.sm,
-    minHeight: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  segActive: {
-    backgroundColor: COLORS.primaryBg,
-    borderColor: COLORS.primary,
-  },
-  segText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  segTextActive: {
-    color: '#FFFFFF',
+  subLabel: {
+    ...TYPOGRAPHY.kicker,
+    marginBottom: 8,
   },
   orderRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
-  },
-  orderChip: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.sm,
-    paddingHorizontal: 11,
-    minHeight: 36,
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  orderChipActive: {
-    backgroundColor: COLORS.purpleBg,
-    borderColor: COLORS.purple,
-  },
-  orderText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-    fontFamily: MATH_FONT,
+    gap: 7,
   },
   limitBlock: {
     marginTop: 10,
+    paddingLeft: 10,
+    borderLeftWidth: 2.5,
   },
   varHeader: {
     color: COLORS.textSecondary,
     fontSize: 12,
     fontWeight: '700',
-    marginBottom: 5,
+    marginBottom: 6,
   },
   pairRow: {
     flexDirection: 'row',

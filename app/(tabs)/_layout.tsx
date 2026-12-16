@@ -1,41 +1,31 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import React from 'react';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppTabBar } from '../../src/components/AppTabBar';
 import { BrandMark } from '../../src/components/BrandMark';
 import { COLORS } from '../../src/theme/tokens';
 import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
 
 export default function TabLayout() {
-  const insets = useSafeAreaInsets();
-  const { isCompactLandscape, isTablet } = useResponsiveLayout();
+  const { isCompactLandscape } = useResponsiveLayout();
 
   return (
     <Tabs
+      tabBar={(props) => <AppTabBar {...props} />}
       screenOptions={{
+        animation: 'none',
         headerStyle: {
-          backgroundColor: COLORS.surface,
+          backgroundColor: COLORS.bg,
+          borderBottomWidth: 1,
+          borderBottomColor: COLORS.border,
           ...(isCompactLandscape ? { height: 48 } : {}),
         },
+        headerShadowVisible: false,
         headerTintColor: COLORS.text,
         headerTitleStyle: {
           fontWeight: '800',
           fontSize: isCompactLandscape ? 15 : 17,
-        },
-        tabBarStyle: {
-          backgroundColor: COLORS.surface,
-          borderTopColor: COLORS.border,
-          height: (isCompactLandscape ? 46 : 58) + insets.bottom,
-          paddingBottom: Math.max(isCompactLandscape ? 4 : 8, insets.bottom),
-          paddingTop: isCompactLandscape ? 3 : 6,
-        },
-        tabBarActiveTintColor: COLORS.primary,
-        tabBarInactiveTintColor: COLORS.textSubtle,
-        tabBarLabelPosition: isCompactLandscape || isTablet ? 'beside-icon' : 'below-icon',
-        tabBarItemStyle: isTablet ? { maxWidth: 180 } : undefined,
-        tabBarLabelStyle: {
-          fontSize: isTablet ? 12 : 10.5,
-          fontWeight: '700',
+          letterSpacing: -0.3,
         },
       }}
     >

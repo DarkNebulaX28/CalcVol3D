@@ -1,17 +1,31 @@
 import {
+  computeCoordMask,
+  COORD_MASK,
   CoordinateContext,
   createMutableCoordinateContext,
-  fillCoordinateContext,
+  fillCoordinateContextMasked,
   ParsedConstraint,
 } from '../MathParser';
 import {
   BoundingBox3D,
+  EMPTY_MESH,
   Projection2DData,
   ProjectionPlane,
   SliceAxis,
   SliceData,
   TriangleMesh,
 } from './types';
+
+export function computeConstraintsCoordMask(constraints: ParsedConstraint[]): number {
+  let mask = 0;
+  for (let i = 0; i < constraints.length; i++) {
+    const c = constraints[i];
+    if (!c.enabled || c.isReferenceOnly) continue;
+    mask |= computeCoordMask(c.lhs.variables);
+    mask |= computeCoordMask(c.rhs.variables);
+  }
+  return mask;
+}
 
 function evalSolidWithCtx(
   constraints: ParsedConstraint[],
@@ -39,11 +53,16 @@ export function evaluateSolidAtPoint(
   x: number,
   y: number,
   z: number,
-  scratch?: CoordinateContext
+  scratch?: CoordinateContext,
+  coordMask = COORD_MASK.R | COORD_MASK.THETA | COORD_MASK.RHO | COORD_MASK.PHI
 ): number {
-  const ctx = scratch
-    ? fillCoordinateContext(x, y, z, scratch)
-    : fillCoordinateContext(x, y, z, createMutableCoordinateContext());
+  const ctx = fillCoordinateContextMasked(
+    x,
+    y,
+    z,
+    scratch ?? createMutableCoordinateContext(),
+    coordMask
+  );
   return evalSolidWithCtx(constraints, firstOctant, ctx);
 }
 
@@ -227,11 +246,23 @@ export function computeSmoothProjections2D(
   constraints: ParsedConstraint[],
   firstOctant: boolean,
   bounds: BoundingBox3D,
-  resolution = 44
+  resolution = 44,
+  options: { skipMesh3D?: boolean } = {}
 ): Record<ProjectionPlane, Projection2DData> {
   const cols = resolution + 1;
   const rows = resolution + 1;
   const scratch = createMutableCoordinateContext();
+  const coordMask = computeConstraintsCoordMask(constraints);
+
+  const evalPlanePoint = (planeIdx: 0 | 1 | 2, u: number, v: number, w: number): number => {
+    if (planeIdx === 0) {
+      return evaluateSolidAtPoint(constraints, firstOctant, u, v, w, scratch, coordMask);
+    }
+    if (planeIdx === 1) {
+      return evaluateSolidAtPoint(constraints, firstOctant, u, w, v, scratch, coordMask);
+    }
+    return evaluateSolidAtPoint(constraints, firstOctant, w, u, v, scratch, coordMask);
+  };
 
   const buildRayMin = (
     uMin: number,
@@ -240,7 +271,7 @@ export function computeSmoothProjections2D(
     vMax: number,
     wMin: number,
     wMax: number,
-    mapPoint: (u: number, v: number, w: number) => [number, number, number]
+    planeIdx: 0 | 1 | 2
   ) => {
     const samples = 20;
     const epsW = (wMax - wMin) * 0.015;
@@ -254,8 +285,7 @@ export function computeSmoothProjections2D(
       let bestVal = Infinity;
       for (let s = 0; s < samples; s++) {
         const w = wStart + s * dw;
-        const [x, y, z] = mapPoint(u, v, w);
-        const val = evaluateSolidAtPoint(constraints, firstOctant, x, y, z, scratch);
+        const val = evalPlanePoint(planeIdx, u, v, w);
         if (val < bestVal) {
           bestVal = val;
           bestW = w;
@@ -267,10 +297,8 @@ export function computeSmoothProjections2D(
       for (let it = 0; it < 3; it++) {
         const m1 = lo + (hi - lo) / 3;
         const m2 = hi - (hi - lo) / 3;
-        const [x1, y1, z1] = mapPoint(u, v, m1);
-        const [x2, y2, z2] = mapPoint(u, v, m2);
-        const v1 = evaluateSolidAtPoint(constraints, firstOctant, x1, y1, z1, scratch);
-        const v2 = evaluateSolidAtPoint(constraints, firstOctant, x2, y2, z2, scratch);
+        const v1 = evalPlanePoint(planeIdx, u, v, m1);
+        const v2 = evalPlanePoint(planeIdx, u, v, m2);
         if (v1 < bestVal) bestVal = v1;
         if (v2 < bestVal) bestVal = v2;
         if (v1 < v2) hi = m2;
@@ -293,47 +321,26 @@ export function computeSmoothProjections2D(
     return runMarchingSquares2D(field2D, cols, rows, uMin, uMax, vMin, vMax, evalRayMin);
   };
 
-  const xyMS = buildRayMin(
-    bounds.minX,
-    bounds.maxX,
-    bounds.minY,
-    bounds.maxY,
-    bounds.minZ,
-    bounds.maxZ,
-    (u, v, w) => [u, v, w]
-  );
-  const xzMS = buildRayMin(
-    bounds.minX,
-    bounds.maxX,
-    bounds.minZ,
-    bounds.maxZ,
-    bounds.minY,
-    bounds.maxY,
-    (u, v, w) => [u, w, v]
-  );
-  const yzMS = buildRayMin(
-    bounds.minY,
-    bounds.maxY,
-    bounds.minZ,
-    bounds.maxZ,
-    bounds.minX,
-    bounds.maxX,
-    (u, v, w) => [w, u, v]
-  );
+  const xyMS = buildRayMin(bounds.minX, bounds.maxX, bounds.minY, bounds.maxY, bounds.minZ, bounds.maxZ, 0);
+  const xzMS = buildRayMin(bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, bounds.minY, bounds.maxY, 1);
+  const yzMS = buildRayMin(bounds.minY, bounds.maxY, bounds.minZ, bounds.maxZ, bounds.minX, bounds.maxX, 2);
 
   const zFloor = bounds.minZ + 0.012;
   const yWall = bounds.minY + 0.012;
   const xWall = bounds.minX + 0.012;
+  const skipMesh3D = !!options.skipMesh3D;
 
   return {
     XY: {
       plane: 'XY',
-      mesh3D: liftTrianglesTo3D(
-        xyMS.triangles2D,
-        (u, v) => [u, v, zFloor],
-        [0, 0, 1],
-        [0.22, 0.74, 0.97]
-      ),
+      mesh3D: skipMesh3D
+        ? EMPTY_MESH
+        : liftTrianglesTo3D(
+            xyMS.triangles2D,
+            (u, v) => [u, v, zFloor],
+            [0, 0, 1],
+            [0.22, 0.74, 0.97]
+          ),
       grid: xyMS.grid,
       cols: resolution,
       rows: resolution,
@@ -349,12 +356,14 @@ export function computeSmoothProjections2D(
     },
     XZ: {
       plane: 'XZ',
-      mesh3D: liftTrianglesTo3D(
-        xzMS.triangles2D,
-        (u, v) => [u, yWall, v],
-        [0, 1, 0],
-        [0.2, 0.83, 0.6]
-      ),
+      mesh3D: skipMesh3D
+        ? EMPTY_MESH
+        : liftTrianglesTo3D(
+            xzMS.triangles2D,
+            (u, v) => [u, yWall, v],
+            [0, 1, 0],
+            [0.2, 0.83, 0.6]
+          ),
       grid: xzMS.grid,
       cols: resolution,
       rows: resolution,
@@ -370,12 +379,14 @@ export function computeSmoothProjections2D(
     },
     YZ: {
       plane: 'YZ',
-      mesh3D: liftTrianglesTo3D(
-        yzMS.triangles2D,
-        (u, v) => [xWall, u, v],
-        [1, 0, 0],
-        [0.98, 0.75, 0.14]
-      ),
+      mesh3D: skipMesh3D
+        ? EMPTY_MESH
+        : liftTrianglesTo3D(
+            yzMS.triangles2D,
+            (u, v) => [xWall, u, v],
+            [1, 0, 0],
+            [0.98, 0.75, 0.14]
+          ),
       grid: yzMS.grid,
       cols: resolution,
       rows: resolution,
@@ -564,9 +575,12 @@ export function computeSlice(
     axis === 'Z' ? [0, 0, 1] : axis === 'Y' ? [0, 1, 0] : [1, 0, 0];
 
   const scratch = createMutableCoordinateContext();
+  const coordMask = computeConstraintsCoordMask(constraints);
   const eval2D = (u: number, v: number): number => {
-    const [x, y, z] = to3D(u, v);
-    const raw = evaluateSolidAtPoint(constraints, firstOctant, x, y, z, scratch);
+    const x = axis === 'X' ? value : u;
+    const y = axis === 'Z' ? v : axis === 'Y' ? value : u;
+    const z = axis === 'Z' ? value : v;
+    const raw = evaluateSolidAtPoint(constraints, firstOctant, x, y, z, scratch, coordMask);
     const boxClip = Math.max(u - uMax, uMin - u, v - vMax, vMin - v);
     return Math.max(raw, boxClip);
   };

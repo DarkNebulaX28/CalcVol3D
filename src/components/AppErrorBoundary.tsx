@@ -1,5 +1,8 @@
+import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { COLORS, ICON_SIZE, RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import { TactilePressable } from './TactilePressable';
 
 interface AppErrorBoundaryState {
   hasError: boolean;
@@ -30,11 +33,17 @@ export class AppErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <View style={styles.container}>
-          <Text style={styles.title}>Algo salió mal en esta vista</Text>
-          <Text style={styles.message}>{this.state.message}</Text>
-          <TouchableOpacity style={styles.btn} onPress={this.handleReset}>
-            <Text style={styles.btnText}>Restablecer vista</Text>
-          </TouchableOpacity>
+          <View style={styles.card}>
+            <View style={styles.iconCircle}>
+              <Ionicons name="warning-outline" size={28} color={COLORS.dangerText} />
+            </View>
+            <Text style={styles.title}>Algo salió mal en esta vista</Text>
+            <Text style={styles.message}>{this.state.message}</Text>
+            <TactilePressable style={styles.btn} onPress={this.handleReset}>
+              <Ionicons name="refresh-outline" size={ICON_SIZE.sm} color="#FFFFFF" />
+              <Text style={styles.btnText}>Restablecer vista</Text>
+            </TactilePressable>
+          </View>
         </View>
       );
     }
@@ -45,29 +54,51 @@ export class AppErrorBoundary extends React.Component<
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#080D1A',
+    backgroundColor: COLORS.bg,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 24,
+    padding: SPACING.xl,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    padding: SPACING.xl,
+    alignItems: 'center',
+  },
+  iconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: COLORS.dangerSoft,
+    borderWidth: 1,
+    borderColor: COLORS.dangerBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: SPACING.md,
   },
   title: {
-    color: '#F8FAFC',
-    fontSize: 18,
-    fontWeight: '800',
-    marginBottom: 8,
+    ...TYPOGRAPHY.title,
+    marginBottom: SPACING.sm,
     textAlign: 'center',
   },
   message: {
-    color: '#94A3B8',
-    fontSize: 13,
+    ...TYPOGRAPHY.bodySmall,
     textAlign: 'center',
-    marginBottom: 18,
+    marginBottom: SPACING.lg,
   },
   btn: {
-    backgroundColor: '#0284C7',
-    borderRadius: 10,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADII.md,
+    paddingHorizontal: SPACING.lg,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   btnText: {
     color: '#FFFFFF',

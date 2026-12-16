@@ -1,17 +1,24 @@
 import { TriangleMesh } from '../domains/SolidGeometry';
 
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64_CODES = new Uint8Array(64);
 const B64_LOOKUP = new Uint8Array(256).fill(255);
 for (let i = 0; i < B64_CHARS.length; i++) {
-  B64_LOOKUP[B64_CHARS.charCodeAt(i)] = i;
+  const code = B64_CHARS.charCodeAt(i);
+  B64_CODES[i] = code;
+  B64_LOOKUP[code] = i;
 }
+const EQ_CODE = 61; // '='
 
 export function float32ToBase64(arr: Float32Array): string {
   if (arr.length === 0) return '';
   const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
   const len = bytes.length;
-  const chunks: string[] = [];
+  const outLen = Math.ceil(len / 3) * 4;
+  const outCodes = new Uint8Array(outLen);
+
   let i = 0;
+  let o = 0;
   while (i < len) {
     const b0 = bytes[i++];
     const has1 = i < len;
@@ -20,14 +27,22 @@ export function float32ToBase64(arr: Float32Array): string {
     const b2 = has2 ? bytes[i++] : 0;
 
     const triplet = (b0 << 16) | (b1 << 8) | b2;
-    chunks.push(
-      B64_CHARS[(triplet >> 18) & 63] +
-        B64_CHARS[(triplet >> 12) & 63] +
-        (has1 ? B64_CHARS[(triplet >> 6) & 63] : '=') +
-        (has2 ? B64_CHARS[triplet & 63] : '=')
-    );
+    outCodes[o++] = B64_CODES[(triplet >> 18) & 63];
+    outCodes[o++] = B64_CODES[(triplet >> 12) & 63];
+    outCodes[o++] = has1 ? B64_CODES[(triplet >> 6) & 63] : EQ_CODE;
+    outCodes[o++] = has2 ? B64_CODES[triplet & 63] : EQ_CODE;
   }
-  return chunks.join('');
+
+  const CHUNK = 4096;
+  if (outLen <= CHUNK) {
+    return String.fromCharCode(...outCodes);
+  }
+  const parts: string[] = [];
+  for (let start = 0; start < outLen; start += CHUNK) {
+    const end = Math.min(outLen, start + CHUNK);
+    parts.push(String.fromCharCode(...outCodes.subarray(start, end)));
+  }
+  return parts.join('');
 }
 
 export function base64ToFloat32(b64: string): Float32Array {

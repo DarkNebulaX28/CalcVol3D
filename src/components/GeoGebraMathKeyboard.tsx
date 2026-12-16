@@ -1,16 +1,19 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  Animated,
-  Easing,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { CoordinateSystem } from '../domains/IntegralCalculus';
-import { COLORS, MATH_FONT, RADII } from '../theme/tokens';
+import { DURATION, EASE_OUT, EASE_SHEET } from '../theme/motion';
+import { COLORS, ICON_SIZE, MATH_FONT, RADII } from '../theme/tokens';
 import { useResponsiveLayout } from '../theme/useResponsiveLayout';
+import { SegmentedControl } from './SegmentedControl';
+import { TactilePressable } from './TactilePressable';
 
 type KeyboardTab = '123' | 'fx' | 'greek';
 
@@ -35,6 +38,12 @@ interface GeoGebraMathKeyboardProps {
   onToggleSystemKeyboard: () => void;
 }
 
+const KEYBOARD_TABS: Array<{ key: KeyboardTab; label: string }> = [
+  { key: '123', label: '123' },
+  { key: 'fx', label: 'f(x)' },
+  { key: 'greek', label: 'αβγ' },
+];
+
 function GeoGebraMathKeyboardBase({
   visible,
   mode,
@@ -51,45 +60,43 @@ function GeoGebraMathKeyboardBase({
   const [tab, setTab] = useState<KeyboardTab>('123');
   const [mounted, setMounted] = useState(visible);
   const { isCompactLandscape, keyboardMaxWidth } = useResponsiveLayout();
+  const reducedMotion = useReducedMotion();
 
-  const slideY = useRef(new Animated.Value(visible ? 0 : 280)).current;
-  const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const slideY = useSharedValue(visible ? 0 : 280);
+  const opacity = useSharedValue(visible ? 1 : 0);
 
   useEffect(() => {
     if (visible) {
       setMounted(true);
-      Animated.parallel([
-        Animated.timing(slideY, {
-          toValue: 0,
-          duration: 210,
-          easing: Easing.bezier(0.32, 0.72, 0, 1),
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 180,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]).start();
+      if (reducedMotion) {
+        slideY.set(0);
+        opacity.set(withTiming(1, { duration: 140, easing: EASE_OUT }));
+      } else {
+        slideY.set(withTiming(0, { duration: 210, easing: EASE_SHEET }));
+        opacity.set(withTiming(1, { duration: 170, easing: EASE_OUT }));
+      }
     } else {
-      Animated.parallel([
-        Animated.timing(slideY, {
-          toValue: 260,
-          duration: 170,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 0,
-          duration: 150,
-          useNativeDriver: true,
-        }),
-      ]).start(({ finished }) => {
-        if (finished) setMounted(false);
-      });
+      if (reducedMotion) {
+        opacity.set(
+          withTiming(0, { duration: 120, easing: EASE_OUT }, (finished) => {
+            if (finished) scheduleOnRN(setMounted, false);
+          })
+        );
+      } else {
+        slideY.set(withTiming(260, { duration: DURATION.exit, easing: EASE_OUT }));
+        opacity.set(
+          withTiming(0, { duration: 150, easing: EASE_OUT }, (finished) => {
+            if (finished) scheduleOnRN(setMounted, false);
+          })
+        );
+      }
     }
-  }, [visible, opacity, slideY]);
+  }, [visible, reducedMotion, opacity, slideY]);
+
+  const dockAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.get(),
+    transform: [{ translateY: slideY.get() }],
+  }));
 
   if (!mounted) return null;
 
@@ -149,47 +156,47 @@ function GeoGebraMathKeyboardBase({
             ],
           ]
         : [
-          coordSystem === 'spherical'
-            ? [
-                { label: 'ρ', insert: 'rho', variant: 'var' },
-                { label: 'φ', insert: 'phi', variant: 'var' },
-                { label: 'θ', insert: 'theta', variant: 'var' },
-                { label: 'π', insert: 'pi', variant: 'var' },
-              ]
-            : coordSystem === 'cylindrical'
+            coordSystem === 'spherical'
               ? [
-                  { label: 'r', insert: 'r', variant: 'var' },
+                  { label: 'ρ', insert: 'rho', variant: 'var' },
+                  { label: 'φ', insert: 'phi', variant: 'var' },
                   { label: 'θ', insert: 'theta', variant: 'var' },
-                  { label: 'z', insert: 'z', variant: 'var' },
                   { label: 'π', insert: 'pi', variant: 'var' },
                 ]
-              : [
-                  { label: 'x', insert: 'x', variant: 'var' },
-                  { label: 'y', insert: 'y', variant: 'var' },
-                  { label: 'z', insert: 'z', variant: 'var' },
-                  { label: 'π', insert: 'pi', variant: 'var' },
-                ],
-          [
-            { label: 'x²', insert: '^2', variant: 'op' },
-            { label: 'xⁿ', insert: '^', variant: 'op' },
-            { label: '√( )', insert: 'sqrt()', cursorBack: 1, variant: 'op' },
-            { label: '2π', insert: '2*pi', variant: 'var' },
-          ],
-          [
-            { label: 'π/2', insert: 'pi/2', variant: 'var' },
-            { label: 'π/4', insert: 'pi/4', variant: 'var' },
-            { label: 'sin(', insert: 'sin()', cursorBack: 1, variant: 'op' },
-            { label: 'cos(', insert: 'cos()', cursorBack: 1, variant: 'op' },
-          ],
-          [
-            { label: '(', insert: '(', variant: 'default' },
-            { label: ')', insert: ')', variant: 'default' },
-            { label: '−', insert: '-', variant: 'op' },
-            { label: 'Limpiar', insert: '__CLEAR__', variant: 'danger' },
-          ],
-        ];
+              : coordSystem === 'cylindrical'
+                ? [
+                    { label: 'r', insert: 'r', variant: 'var' },
+                    { label: 'θ', insert: 'theta', variant: 'var' },
+                    { label: 'z', insert: 'z', variant: 'var' },
+                    { label: 'π', insert: 'pi', variant: 'var' },
+                  ]
+                : [
+                    { label: 'x', insert: 'x', variant: 'var' },
+                    { label: 'y', insert: 'y', variant: 'var' },
+                    { label: 'z', insert: 'z', variant: 'var' },
+                    { label: 'π', insert: 'pi', variant: 'var' },
+                  ],
+            [
+              { label: 'x²', insert: '^2', variant: 'op' },
+              { label: 'xⁿ', insert: '^', variant: 'op' },
+              { label: '√( )', insert: 'sqrt()', cursorBack: 1, variant: 'op' },
+              { label: '2π', insert: '2*pi', variant: 'var' },
+            ],
+            [
+              { label: 'π/2', insert: 'pi/2', variant: 'var' },
+              { label: 'π/4', insert: 'pi/4', variant: 'var' },
+              { label: 'sin(', insert: 'sin()', cursorBack: 1, variant: 'op' },
+              { label: 'cos(', insert: 'cos()', cursorBack: 1, variant: 'op' },
+            ],
+            [
+              { label: '(', insert: '(', variant: 'default' },
+              { label: ')', insert: ')', variant: 'default' },
+              { label: '−', insert: '-', variant: 'op' },
+              { label: 'Limpiar', insert: '__CLEAR__', variant: 'danger' },
+            ],
+          ];
 
-  const rightNumpad: Array<Array<KeyDef | { action: 'backspace' | 'submit'; label: string }>> = [
+  const rightNumpad: Array<Array<KeyDef | { action: 'backspace'; label: string }>> = [
     [
       { label: '7', insert: '7' },
       { label: '8', insert: '8' },
@@ -295,10 +302,7 @@ function GeoGebraMathKeyboardBase({
       style={[
         styles.dock,
         isCompactLandscape && styles.dockCompact,
-        {
-          opacity,
-          transform: [{ translateY: slideY }],
-        },
+        dockAnimatedStyle,
       ]}
     >
       <View
@@ -307,177 +311,179 @@ function GeoGebraMathKeyboardBase({
           keyboardMaxWidth ? { maxWidth: keyboardMaxWidth } : undefined,
         ]}
       >
-      {/* Top toolbar */}
-      <View style={styles.toolbar}>
-        <View style={styles.tabs}>
-          {(
-            [
-              { key: '123', label: '123' },
-              { key: 'fx', label: 'f(x)' },
-              { key: 'greek', label: 'αβγ' },
-            ] as Array<{ key: KeyboardTab; label: string }>
-          ).map((t) => (
-            <TouchableOpacity
-              key={t.key}
-              style={[styles.tabBtn, tab === t.key && styles.tabBtnActive]}
-              onPress={() => setTab(t.key)}
+        {/* Top toolbar */}
+        <View style={styles.toolbar}>
+          <SegmentedControl
+            items={KEYBOARD_TABS}
+            value={tab}
+            onChange={setTab}
+            compact
+            style={styles.tabsSegment}
+          />
+
+          <View style={styles.navActions}>
+            <TactilePressable
+              style={styles.iconBtn}
+              hitSlop={6}
+              scaleTo={0.92}
+              onPress={() => onMoveCursor(-1)}
+              accessibilityLabel="Mover cursor a la izquierda"
             >
-              <Text style={[styles.tabText, tab === t.key && styles.tabTextActive]}>
-                {t.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
+              <Ionicons name="chevron-back" size={ICON_SIZE.md} color={COLORS.textSecondary} />
+            </TactilePressable>
+            <TactilePressable
+              style={styles.iconBtn}
+              hitSlop={6}
+              scaleTo={0.92}
+              onPress={() => onMoveCursor(1)}
+              accessibilityLabel="Mover cursor a la derecha"
+            >
+              <Ionicons name="chevron-forward" size={ICON_SIZE.md} color={COLORS.textSecondary} />
+            </TactilePressable>
+            <TactilePressable
+              style={[styles.iconBtn, useSystemKeyboard && styles.iconBtnActive]}
+              hitSlop={6}
+              scaleTo={0.92}
+              onPress={onToggleSystemKeyboard}
+              accessibilityLabel="Alternar teclado del sistema"
+            >
+              <Ionicons
+                name="keypad-outline"
+                size={16}
+                color={useSystemKeyboard ? COLORS.primary : COLORS.textSecondary}
+              />
+            </TactilePressable>
+            <TactilePressable
+              style={styles.iconBtn}
+              hitSlop={6}
+              scaleTo={0.92}
+              onPress={onHide}
+              accessibilityLabel="Ocultar teclado"
+            >
+              <Ionicons name="chevron-down" size={ICON_SIZE.md} color={COLORS.textMuted} />
+            </TactilePressable>
+          </View>
         </View>
 
-        <View style={styles.navActions}>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => onMoveCursor(-1)}
-            accessibilityLabel="Mover cursor a la izquierda"
-          >
-            <Ionicons name="chevron-back" size={18} color={COLORS.textSecondary} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={() => onMoveCursor(1)}
-            accessibilityLabel="Mover cursor a la derecha"
-          >
-            <Ionicons name="chevron-forward" size={18} color={COLORS.textSecondary} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.iconBtn, useSystemKeyboard && styles.iconBtnActive]}
-            onPress={onToggleSystemKeyboard}
-            accessibilityLabel="Alternar teclado del sistema"
-          >
-            <Ionicons
-              name="keypad-outline"
-              size={17}
-              color={useSystemKeyboard ? COLORS.primary : COLORS.textSecondary}
-            />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.iconBtn}
-            onPress={onHide}
-            accessibilityLabel="Ocultar teclado"
-          >
-            <Ionicons name="chevron-down" size={19} color={COLORS.textMuted} />
-          </TouchableOpacity>
-        </View>
-      </View>
+        {/* Main grid */}
+        {tab === '123' ? (
+          <View style={styles.splitGrid}>
+            <View style={styles.leftBlock}>
+              {leftRows123.map((row, rIdx) => (
+                <View key={rIdx} style={styles.keyRow}>
+                  {row.map((k) => (
+                    <TactilePressable
+                      key={k.label}
+                      scaleTo={0.94}
+                      hitSlop={2}
+                      style={[
+                        styles.keyBase,
+                        isCompactLandscape && styles.keyBaseCompact,
+                        renderKeyStyle(k.variant),
+                      ]}
+                      onPress={() => handleKeyPress(k)}
+                    >
+                      <Text
+                        style={[
+                          styles.keyText,
+                          k.variant === 'var' && styles.keyTextVar,
+                          k.variant === 'danger' && styles.keyTextDanger,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {k.label}
+                      </Text>
+                    </TactilePressable>
+                  ))}
+                </View>
+              ))}
+            </View>
 
-      {/* Main grid */}
-      {tab === '123' ? (
-        <View style={styles.splitGrid}>
-          <View style={styles.leftBlock}>
-            {leftRows123.map((row, rIdx) => (
+            <View style={styles.rightBlock}>
+              {rightNumpad.map((row, rIdx) => (
+                <View key={rIdx} style={styles.keyRow}>
+                  {row.map((item) => {
+                    if ('action' in item) {
+                      return (
+                        <TactilePressable
+                          key={item.action}
+                          scaleTo={0.94}
+                          hitSlop={2}
+                          style={[
+                            styles.keyBase,
+                            isCompactLandscape && styles.keyBaseCompact,
+                            styles.keyOp,
+                          ]}
+                          onPress={onBackspace}
+                          accessibilityLabel="Borrar carácter"
+                        >
+                          <Ionicons name="backspace-outline" size={ICON_SIZE.md} color={COLORS.text} />
+                        </TactilePressable>
+                      );
+                    }
+                    return (
+                      <TactilePressable
+                        key={item.label}
+                        scaleTo={0.94}
+                        hitSlop={2}
+                        style={[
+                          styles.keyBase,
+                          isCompactLandscape && styles.keyBaseCompact,
+                          renderKeyStyle(item.variant),
+                        ]}
+                        onPress={() => handleKeyPress(item)}
+                      >
+                        <Text style={styles.keyText}>{item.label}</Text>
+                      </TactilePressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+
+            <TactilePressable
+              scaleTo={0.95}
+              hitSlop={2}
+              style={[styles.enterCol, isCompactLandscape && styles.enterColCompact]}
+              onPress={onSubmit}
+              accessibilityLabel="Confirmar entrada"
+            >
+              <Ionicons name="return-down-back" size={22} color="#FFFFFF" />
+            </TactilePressable>
+          </View>
+        ) : (
+          <View style={styles.fullGrid}>
+            {(tab === 'fx' ? fxRows : greekRows).map((row, rIdx) => (
               <View key={rIdx} style={styles.keyRow}>
                 {row.map((k) => (
-                  <TouchableOpacity
+                  <TactilePressable
                     key={k.label}
+                    scaleTo={0.94}
+                    hitSlop={2}
                     style={[
                       styles.keyBase,
                       isCompactLandscape && styles.keyBaseCompact,
                       renderKeyStyle(k.variant),
                     ]}
-                    activeOpacity={0.7}
                     onPress={() => handleKeyPress(k)}
                   >
                     <Text
                       style={[
                         styles.keyText,
                         k.variant === 'var' && styles.keyTextVar,
+                        k.variant === 'primary' && styles.keyTextPrimary,
                         k.variant === 'danger' && styles.keyTextDanger,
                       ]}
                       numberOfLines={1}
                     >
                       {k.label}
                     </Text>
-                  </TouchableOpacity>
+                  </TactilePressable>
                 ))}
               </View>
             ))}
           </View>
-
-          <View style={styles.rightBlock}>
-            {rightNumpad.map((row, rIdx) => (
-              <View key={rIdx} style={styles.keyRow}>
-                {row.map((item) => {
-                  if ('action' in item) {
-                    return (
-                      <TouchableOpacity
-                        key={item.action}
-                        style={[
-                          styles.keyBase,
-                          isCompactLandscape && styles.keyBaseCompact,
-                          styles.keyOp,
-                        ]}
-                        activeOpacity={0.7}
-                        onPress={onBackspace}
-                      >
-                        <Ionicons name="backspace-outline" size={18} color={COLORS.text} />
-                      </TouchableOpacity>
-                    );
-                  }
-                  return (
-                    <TouchableOpacity
-                      key={item.label}
-                      style={[
-                        styles.keyBase,
-                        isCompactLandscape && styles.keyBaseCompact,
-                        renderKeyStyle(item.variant),
-                      ]}
-                      activeOpacity={0.7}
-                      onPress={() => handleKeyPress(item)}
-                    >
-                      <Text style={styles.keyText}>{item.label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            ))}
-          </View>
-
-          <TouchableOpacity
-            style={[styles.enterCol, isCompactLandscape && styles.enterColCompact]}
-            activeOpacity={0.75}
-            onPress={onSubmit}
-            accessibilityLabel="Confirmar entrada"
-          >
-            <Ionicons name="return-down-back" size={22} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <View style={styles.fullGrid}>
-          {(tab === 'fx' ? fxRows : greekRows).map((row, rIdx) => (
-            <View key={rIdx} style={styles.keyRow}>
-              {row.map((k) => (
-                <TouchableOpacity
-                  key={k.label}
-                  style={[
-                    styles.keyBase,
-                    isCompactLandscape && styles.keyBaseCompact,
-                    renderKeyStyle(k.variant),
-                  ]}
-                  activeOpacity={0.7}
-                  onPress={() => handleKeyPress(k)}
-                >
-                  <Text
-                    style={[
-                      styles.keyText,
-                      k.variant === 'var' && styles.keyTextVar,
-                      k.variant === 'primary' && styles.keyTextPrimary,
-                      k.variant === 'danger' && styles.keyTextDanger,
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {k.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          ))}
-        </View>
-      )}
+        )}
       </View>
     </Animated.View>
   );
@@ -491,12 +497,12 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: COLORS.borderStrong,
     paddingHorizontal: 8,
-    paddingTop: 6,
-    paddingBottom: 8,
+    paddingTop: 7,
+    paddingBottom: 9,
   },
   dockCompact: {
     paddingTop: 4,
-    paddingBottom: 4,
+    paddingBottom: 5,
   },
   innerWrap: {
     width: '100%',
@@ -512,30 +518,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 7,
+    gap: 8,
   },
-  tabs: {
-    flexDirection: 'row',
-    gap: 5,
-  },
-  tabBtn: {
-    paddingHorizontal: 13,
-    minHeight: 34,
-    borderRadius: RADII.sm,
-    backgroundColor: COLORS.surfaceElevated,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  tabBtnActive: {
-    backgroundColor: COLORS.primaryBg,
-  },
-  tabText: {
-    color: COLORS.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  tabTextActive: {
-    color: '#FFFFFF',
+  tabsSegment: {
+    flex: 1,
+    maxWidth: 210,
   },
   navActions: {
     flexDirection: 'row',
@@ -543,15 +531,17 @@ const styles = StyleSheet.create({
   },
   iconBtn: {
     width: 38,
-    height: 34,
+    height: 36,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
   iconBtnActive: {
-    borderWidth: 1,
     borderColor: COLORS.primary,
+    backgroundColor: COLORS.primarySoft,
   },
   splitGrid: {
     flexDirection: 'row',
@@ -579,17 +569,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
+    borderBottomWidth: 2,
   },
   keyDefault: {
     backgroundColor: COLORS.surfaceElevated,
     borderColor: COLORS.borderStrong,
   },
   keyVar: {
-    backgroundColor: '#13263E',
-    borderColor: '#1E4068',
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.primaryBorder,
   },
   keyOp: {
-    backgroundColor: '#1A2438',
+    backgroundColor: COLORS.surfaceFloating,
     borderColor: COLORS.borderStrong,
   },
   keyPrimary: {
@@ -597,8 +588,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
   },
   keyDanger: {
-    backgroundColor: 'rgba(239, 68, 68, 0.14)',
-    borderColor: 'rgba(239, 68, 68, 0.45)',
+    backgroundColor: COLORS.dangerSoft,
+    borderColor: COLORS.dangerBorder,
   },
   keyText: {
     color: COLORS.text,
@@ -617,10 +608,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   enterCol: {
-    width: 42,
+    width: 44,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.primaryBg,
     borderWidth: 1,
+    borderBottomWidth: 2,
     borderColor: COLORS.primary,
     justifyContent: 'center',
     alignItems: 'center',

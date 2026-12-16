@@ -1,15 +1,17 @@
 import { IntegralSpec } from '../IntegralCalculus';
 import {
   buildCoordinateContext,
+  computeCoordMask,
   createMutableCoordinateContext,
   cylindricalToCartesian,
-  fillCoordinateContext,
+  fillCoordinateContextMasked,
   ParsedConstraint,
   parseExpression,
   sphericalToCartesian,
 } from '../MathParser';
 import { extractIsosurface } from './marchingCubes';
 import {
+  computeConstraintsCoordMask,
   computeProjectionsFromField,
   computeSmoothProjections2D,
   evaluateSolidAtPoint,
@@ -114,8 +116,9 @@ export function buildSolidFromConstraints(
     const id = c.id || `c-${i}`;
     realSeamIds.add(id);
     const plane = detectLinearPlane(c);
+    const mask = computeCoordMask(c.lhs.variables) | computeCoordMask(c.rhs.variables);
     const evalSigned: ScalarFn3D = (x, y, z) => {
-      fillCoordinateContext(x, y, z, scratch);
+      fillCoordinateContextMasked(x, y, z, scratch, mask);
       return c.evaluateSignedWithCtx(scratch);
     };
     const cone = plane ? null : detectCircularCone(evalSigned, bounds);
@@ -354,20 +357,21 @@ export function buildSolidFromConstraints(
         continue;
       }
 
+      const refMask = computeCoordMask(c.lhs.variables) | computeCoordMask(c.rhs.variables);
       for (let k = 0; k < refRes; k++) {
         const z = bounds.minZ + k * rzStep;
         for (let j = 0; j < refRes; j++) {
           const y = bounds.minY + j * ryStep;
           for (let i = 0; i < refRes; i++) {
             const x = bounds.minX + i * rxStep;
-            fillCoordinateContext(x, y, z, scratch);
+            fillCoordinateContextMasked(x, y, z, scratch, refMask);
             const res = c.evaluateEqualityWithCtx(scratch);
             refField[(k * refRes + j) * refRes + i] = Number.isFinite(res) ? res : 1e4;
           }
         }
       }
       const evalEq = (x: number, y: number, z: number): number => {
-        fillCoordinateContext(x, y, z, scratch);
+        fillCoordinateContextMasked(x, y, z, scratch, refMask);
         const r = c.evaluateEqualityWithCtx(scratch);
         return Number.isFinite(r) ? r : 1e4;
       };
@@ -398,6 +402,7 @@ export function buildSolidFromConstraints(
   }
 
   // Fast voxel volume estimate
+  const allMask = computeConstraintsCoordMask(activeConstraints);
   let volumeEstimate = 0;
   if (activeConstraints.length > 0 && solidMesh.vertexCount > 0) {
     const vRes = 20;
@@ -411,7 +416,7 @@ export function buildSolidFromConstraints(
         const y = bounds.minY + (j + 0.5) * vy;
         for (let i = 0; i < vRes; i++) {
           const x = bounds.minX + (i + 0.5) * vx;
-          if (evaluateSolidAtPoint(activeConstraints, firstOctant, x, y, z, scratch) <= 0) {
+          if (evaluateSolidAtPoint(activeConstraints, firstOctant, x, y, z, scratch, allMask) <= 0) {
             inside++;
           }
         }
@@ -421,7 +426,10 @@ export function buildSolidFromConstraints(
   }
 
   // Smooth 2D projections + exact 3D projected silhouette meshes
-  const projections = computeSmoothProjections2D(activeConstraints, firstOctant, bounds, 44);
+  const projRes = resolution <= 24 ? 32 : resolution <= 32 ? 38 : 44;
+  const projections = computeSmoothProjections2D(activeConstraints, firstOctant, bounds, projRes, {
+    skipMesh3D: solidMesh.vertexCount > 0,
+  });
   if (solidMesh.vertexCount > 0) {
     projections.XY.mesh3D = projectSolidMeshToPlane(solidMesh, 'XY', bounds, [0.22, 0.74, 0.97]);
     projections.XZ.mesh3D = projectSolidMeshToPlane(solidMesh, 'XZ', bounds, [0.2, 0.83, 0.6]);

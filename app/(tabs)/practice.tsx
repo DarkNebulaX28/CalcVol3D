@@ -8,15 +8,22 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, {
+  FadeInDown,
+  useReducedMotion,
+} from 'react-native-reanimated';
+import { ActionChip } from '../../src/components/ActionChip';
+import { AnimatedProgressBar } from '../../src/components/AnimatedProgressBar';
 import { GeoGebraMathKeyboard } from '../../src/components/GeoGebraMathKeyboard';
 import {
   FormulaFieldKey,
   IntegralFormulaCard,
 } from '../../src/components/IntegralFormulaCard';
+import { SegmentedControl, SegmentedItem } from '../../src/components/SegmentedControl';
 import { SolidViewport3D } from '../../src/components/SolidViewport3D';
+import { SurfaceCard } from '../../src/components/SurfaceCard';
 import { TactilePressable } from '../../src/components/TactilePressable';
 import {
   CoordinateSystem,
@@ -37,9 +44,13 @@ import {
   VerificationFeedback,
   verifyStudentIntegral,
 } from '../../src/domains/StudyExercises';
-import { useWorkspace } from '../../src/state/WorkspaceContext';
-import { CATEGORY_LABELS, COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
+import { usePracticeWorkspace } from '../../src/state/WorkspaceContext';
+import { getDevicePerformanceProfile } from '../../src/theme/deviceTier';
+import { EASE_OUT } from '../../src/theme/motion';
+import { CATEGORY_LABELS, COLORS, ICON_SIZE, MATH_FONT, RADII, SPACING, TYPOGRAPHY } from '../../src/theme/tokens';
 import { useResponsiveLayout } from '../../src/theme/useResponsiveLayout';
+
+const FEEDBACK_ENTER = FadeInDown.duration(220).easing(EASE_OUT);
 
 function makeBlankSpec(
   sys: CoordinateSystem,
@@ -67,12 +78,14 @@ function makeBlankSpec(
 }
 
 export default function PracticeScreen() {
+  const perfProfile = useMemo(() => getDevicePerformanceProfile(), []);
   const {
     completedExerciseIds,
     markExerciseCompleted,
     practiceExerciseIndex,
     setPracticeExerciseIndex,
-  } = useWorkspace();
+  } = usePracticeWorkspace();
+  const reducedMotion = useReducedMotion();
 
   const exercise = SOLID_EXERCISES_CATALOG[practiceExerciseIndex] ?? SOLID_EXERCISES_CATALOG[0];
 
@@ -119,10 +132,10 @@ export default function PracticeScreen() {
     }
     return buildSolidFromConstraints(parsed, {
       bounds: exercise.bounds,
-      resolution: 26,
+      resolution: perfProfile.practiceSolidResolution,
       firstOctant: exercise.firstOctant,
     });
-  }, [exercise]);
+  }, [exercise, perfProfile.practiceSolidResolution]);
 
   const getFieldValue = (key: FormulaFieldKey): string => {
     if (key === 'integrand') return studentSpec.integrand;
@@ -217,7 +230,7 @@ export default function PracticeScreen() {
     if (res.isCorrect) {
       markExerciseCompleted(exercise.id);
     }
-    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: !reducedMotion }), 80);
   };
 
   const revealSolution = () => {
@@ -244,6 +257,20 @@ export default function PracticeScreen() {
     );
   };
 
+  const systemItems: Array<SegmentedItem<CoordinateSystem>> = useMemo(() => {
+    const base: Array<SegmentedItem<CoordinateSystem>> = [
+      { key: 'cartesian', label: 'Cartesianas' },
+      {
+        key: 'cylindrical',
+        label: exercise.dimension === 'double' ? 'Polares' : 'Cilíndricas',
+      },
+    ];
+    if (exercise.dimension === 'triple') {
+      base.push({ key: 'spherical', label: 'Esféricas' });
+    }
+    return base;
+  }, [exercise.dimension]);
+
   const renderLimitPair = (
     varName: string,
     labelPrefix: string,
@@ -251,13 +278,16 @@ export default function PracticeScreen() {
     minKey: FormulaFieldKey,
     maxKey: FormulaFieldKey
   ) => (
-    <View style={styles.limitBlock}>
+    <View style={[styles.limitBlock, { borderLeftColor: accent }]}>
       <Text style={[styles.varHeader, { color: accent }]}>
         {labelPrefix} ({formatMathPretty(varName)})
       </Text>
       <View style={styles.pairRow}>
         <TextInput
-          style={[styles.input, focusedField === minKey && { borderColor: accent }]}
+          style={[
+            styles.input,
+            focusedField === minKey && { borderColor: accent, backgroundColor: COLORS.surfaceElevated },
+          ]}
           value={getFieldValue(minKey)}
           showSoftInputOnFocus={useSystemKeyboard}
           onFocus={() => handleFocusField(minKey)}
@@ -271,7 +301,10 @@ export default function PracticeScreen() {
         />
         <Text style={styles.toText}>≤ {formatMathPretty(varName)} ≤</Text>
         <TextInput
-          style={[styles.input, focusedField === maxKey && { borderColor: accent }]}
+          style={[
+            styles.input,
+            focusedField === maxKey && { borderColor: accent, backgroundColor: COLORS.surfaceElevated },
+          ]}
           value={getFieldValue(maxKey)}
           showSoftInputOnFocus={useSystemKeyboard}
           onFocus={() => handleFocusField(maxKey)}
@@ -288,7 +321,7 @@ export default function PracticeScreen() {
   );
 
   const promptCardNode = (
-    <View style={styles.card}>
+    <SurfaceCard kicker="Enunciado del reto" style={styles.promptCard}>
       <Text style={styles.prompt}>{exercise.prompt}</Text>
       <View style={styles.eqRow}>
         {exercise.equations.map((eq, i) => (
@@ -298,8 +331,13 @@ export default function PracticeScreen() {
           </View>
         ))}
       </View>
-    </View>
+    </SurfaceCard>
   );
+
+  const masteryRatio =
+    SOLID_EXERCISES_CATALOG.length > 0
+      ? completedExerciseIds.length / SOLID_EXERCISES_CATALOG.length
+      : 0;
 
   return (
     <View style={[styles.screen, isSplitView && styles.screenSplit]}>
@@ -319,332 +357,275 @@ export default function PracticeScreen() {
             />
           </View>
           <View style={styles.helperRow}>
-            <TouchableOpacity
-              style={[styles.helperBtn, showXY && styles.helperBtnActive]}
+            <ActionChip
+              label={showXY ? 'Ocultar sombra XY' : 'Sombra XY'}
+              icon="layers-outline"
+              compact
+              active={showXY}
               onPress={() => setShowXY((p) => !p)}
-            >
-              <Ionicons
-                name="layers-outline"
-                size={15}
-                color={showXY ? '#FFFFFF' : COLORS.primary}
-              />
-              <Text style={[styles.helperBtnText, showXY && { color: '#FFFFFF' }]}>
-                {showXY ? 'Ocultar sombra XY' : 'Sombra XY'}
-              </Text>
-            </TouchableOpacity>
+            />
           </View>
         </View>
       )}
 
       <View style={isSplitView ? styles.rightSplitPane : styles.stackedPane}>
-      <ScrollView
-        ref={scrollRef}
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        scrollEnabled={!isInteracting3D}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* Progress & Direct Exercise Selector */}
-        <View style={styles.progressCard}>
-          <View style={styles.progressHeader}>
-            <TouchableOpacity
-              style={styles.pickerTrigger}
-              onPress={() => setPickerVisible(true)}
-            >
-              <Text style={styles.pickerTitle} numberOfLines={1}>
-                #{practiceExerciseIndex + 1} · {exercise.title}
-              </Text>
-              <Ionicons name="chevron-down" size={16} color={COLORS.primary} />
-            </TouchableOpacity>
-
-            <View style={styles.navBtns}>
-              <TouchableOpacity
-                style={styles.navBtn}
-                onPress={() =>
-                  setPracticeExerciseIndex(
-                    (practiceExerciseIndex - 1 + SOLID_EXERCISES_CATALOG.length) %
-                      SOLID_EXERCISES_CATALOG.length
-                  )
-                }
-                accessibilityLabel="Ejercicio anterior"
+        <ScrollView
+          ref={scrollRef}
+          style={styles.scroll}
+          contentContainerStyle={styles.content}
+          scrollEnabled={!isInteracting3D}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Progress & Direct Exercise Selector */}
+          <SurfaceCard style={styles.progressCard}>
+            <View style={styles.progressHeader}>
+              <TactilePressable
+                style={styles.pickerTrigger}
+                onPress={() => setPickerVisible(true)}
+                accessibilityLabel="Elegir ejercicio"
               >
-                <Ionicons name="chevron-back" size={18} color={COLORS.text} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.navBtn}
-                onPress={() =>
-                  setPracticeExerciseIndex(
-                    (practiceExerciseIndex + 1) % SOLID_EXERCISES_CATALOG.length
-                  )
-                }
-                accessibilityLabel="Siguiente ejercicio"
-              >
-                <Ionicons name="chevron-forward" size={18} color={COLORS.text} />
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <View style={styles.progressMetaRow}>
-            <Text style={styles.progressLabel}>
-              {completedExerciseIds.length}/{SOLID_EXERCISES_CATALOG.length} dominados
-            </Text>
-            {completedExerciseIds.includes(exercise.id) && (
-              <View style={styles.doneTagRow}>
-                <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
-                <Text style={styles.doneTag}>Completado</Text>
-              </View>
-            )}
-          </View>
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                {
-                  width: `${
-                    (completedExerciseIds.length / SOLID_EXERCISES_CATALOG.length) * 100
-                  }%`,
-                },
-              ]}
-            />
-          </View>
-        </View>
-
-        {/* Prompt & 3D Viewport in Portrait */}
-        {!isSplitView && (
-          <>
-            {promptCardNode}
-            <SolidViewport3D
-              solidModel={exerciseSolid}
-              showXY={showXY}
-              height={225}
-              subtitle={`Sugerido: ${CATEGORY_LABELS[exercise.category]}`}
-              onInteractChange={(interacting) => {
-                setIsInteracting3D(interacting);
-                if (interacting) setKeyboardVisible(false);
-              }}
-            />
-          </>
-        )}
-
-        <View style={styles.helperRow}>
-          {!isSplitView && (
-            <TouchableOpacity
-              style={[styles.helperBtn, showXY && styles.helperBtnActive]}
-              onPress={() => setShowXY((p) => !p)}
-            >
-              <Ionicons
-                name="layers-outline"
-                size={15}
-                color={showXY ? '#FFFFFF' : COLORS.primary}
-              />
-              <Text style={[styles.helperBtnText, showXY && { color: '#FFFFFF' }]}>
-                Sombra XY
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          <TouchableOpacity
-            style={styles.helperBtn}
-            onPress={() => setHintLevel((h) => Math.min(exercise.hints.length, h + 1))}
-          >
-            <Ionicons name="bulb-outline" size={15} color={COLORS.warning} />
-            <Text style={styles.helperBtnText}>
-              Pista ({hintLevel}/{exercise.hints.length})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.helperBtn} onPress={revealSolution}>
-            <Ionicons name="key-outline" size={15} color={COLORS.textMuted} />
-            <Text style={styles.helperBtnText}>Solución</Text>
-          </TouchableOpacity>
-        </View>
-
-        {hintLevel > 0 && (
-          <View style={styles.hintBox}>
-            {exercise.hints.slice(0, hintLevel).map((h, i) => (
-              <View key={i} style={styles.hintRow}>
-                <Ionicons name="bulb" size={14} color={COLORS.warning} />
-                <Text style={styles.hintText}>
-                  Pista {i + 1}: {h}
+                <Text style={styles.pickerTitle} numberOfLines={1}>
+                  #{practiceExerciseIndex + 1} · {exercise.title}
                 </Text>
-              </View>
-            ))}
-          </View>
-        )}
+                <Ionicons name="chevron-down" size={ICON_SIZE.sm} color={COLORS.primary} />
+              </TactilePressable>
 
-        {/* Live integral preview without revealing result */}
-        <IntegralFormulaCard
-          spec={studentSpec}
-          hideResult
-          activeField={focusedField}
-          onSelectField={handleFocusField}
-        />
-
-        {/* Student Limits Form */}
-        <View style={styles.card}>
-          <Text style={styles.formTitle}>
-            Sistema y límites ({formatMathPretty(studentSpec.order.replaceAll('_', ' '))})
-          </Text>
-
-          <View style={styles.sysRow}>
-            <TouchableOpacity
-              style={[
-                styles.sysChip,
-                studentSpec.coordinateSystem === 'cartesian' && styles.sysChipActive,
-              ]}
-              onPress={() => switchPracticeSystem('cartesian')}
-            >
-              <Text
-                style={[
-                  styles.sysChipText,
-                  studentSpec.coordinateSystem === 'cartesian' && { color: '#FFFFFF' },
-                ]}
-              >
-                Cartesianas
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.sysChip,
-                studentSpec.coordinateSystem === 'cylindrical' && styles.sysChipActive,
-              ]}
-              onPress={() => switchPracticeSystem('cylindrical')}
-            >
-              <Text
-                style={[
-                  styles.sysChipText,
-                  studentSpec.coordinateSystem === 'cylindrical' && { color: '#FFFFFF' },
-                ]}
-              >
-                {exercise.dimension === 'double' ? 'Polares' : 'Cilíndricas'}
-              </Text>
-            </TouchableOpacity>
-            {exercise.dimension === 'triple' && (
-              <TouchableOpacity
-                style={[
-                  styles.sysChip,
-                  studentSpec.coordinateSystem === 'spherical' && styles.sysChipActive,
-                ]}
-                onPress={() => switchPracticeSystem('spherical')}
-              >
-                <Text
-                  style={[
-                    styles.sysChipText,
-                    studentSpec.coordinateSystem === 'spherical' && { color: '#FFFFFF' },
-                  ]}
-                >
-                  Esféricas
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {renderLimitPair(
-            studentSpec.limits.outerVar,
-            'Externo',
-            COLORS.primary,
-            'outerMin',
-            'outerMax'
-          )}
-          {renderLimitPair(
-            studentSpec.limits.middleVar,
-            'Medio',
-            COLORS.purple,
-            'middleMin',
-            'middleMax'
-          )}
-          {studentSpec.dimension === 'triple' &&
-            renderLimitPair(
-              studentSpec.limits.innerVar ?? 'z',
-              'Interno',
-              COLORS.success,
-              'innerMin',
-              'innerMax'
-            )}
-
-          <View style={styles.limitBlock}>
-            <Text style={styles.varHeader}>Integrando f</Text>
-            <TextInput
-              style={[
-                styles.input,
-                focusedField === 'integrand' && { borderColor: COLORS.primary },
-              ]}
-              value={studentSpec.integrand}
-              showSoftInputOnFocus={useSystemKeyboard}
-              onFocus={() => handleFocusField('integrand')}
-              onChangeText={(t) => updateField('integrand', t)}
-              onSelectionChange={(e) => {
-                cursorMapRef.current.integrand = e.nativeEvent.selection.start;
-              }}
-              placeholder="1"
-              placeholderTextColor={COLORS.textSubtle}
-              autoCapitalize="none"
-            />
-          </View>
-        </View>
-
-        <TactilePressable style={styles.verifyBtn} onPress={handleVerify}>
-          <Ionicons name="checkmark-done" size={20} color="#FFFFFF" />
-          <Text style={styles.verifyBtnText}>Verificar mis límites</Text>
-        </TactilePressable>
-
-        {feedback && (
-          <View
-            style={[
-              styles.feedbackBox,
-              feedback.isCorrect ? styles.feedbackOk : styles.feedbackErr,
-            ]}
-          >
-            <View style={styles.feedbackTitleRow}>
-              <Ionicons
-                name={feedback.isCorrect ? 'checkmark-circle' : 'alert-circle'}
-                size={20}
-                color={feedback.isCorrect ? COLORS.success : COLORS.dangerText}
-              />
-              <Text style={styles.feedbackMsg}>{feedback.message}</Text>
-            </View>
-
-            {feedback.diagnosticTips.map((tip, i) => (
-              <Text key={i} style={styles.tipText}>
-                • {tip}
-              </Text>
-            ))}
-
-            {feedback.isCorrect && (
-              <>
-                <View style={styles.conceptRow}>
-                  <Ionicons name="book-outline" size={15} color={COLORS.primary} />
-                  <Text style={styles.conceptNote}>{exercise.conceptNote}</Text>
-                </View>
+              <View style={styles.navBtns}>
                 <TactilePressable
-                  style={styles.nextBtn}
+                  style={styles.navBtn}
+                  hitSlop={4}
+                  onPress={() =>
+                    setPracticeExerciseIndex(
+                      (practiceExerciseIndex - 1 + SOLID_EXERCISES_CATALOG.length) %
+                        SOLID_EXERCISES_CATALOG.length
+                    )
+                  }
+                  accessibilityLabel="Ejercicio anterior"
+                >
+                  <Ionicons name="chevron-back" size={ICON_SIZE.md} color={COLORS.text} />
+                </TactilePressable>
+                <TactilePressable
+                  style={styles.navBtn}
+                  hitSlop={4}
                   onPress={() =>
                     setPracticeExerciseIndex(
                       (practiceExerciseIndex + 1) % SOLID_EXERCISES_CATALOG.length
                     )
                   }
+                  accessibilityLabel="Siguiente ejercicio"
                 >
-                  <Text style={styles.nextBtnText}>Siguiente ejercicio →</Text>
+                  <Ionicons name="chevron-forward" size={ICON_SIZE.md} color={COLORS.text} />
                 </TactilePressable>
-              </>
-            )}
-          </View>
-        )}
-      </ScrollView>
+              </View>
+            </View>
 
-      <GeoGebraMathKeyboard
-        visible={keyboardVisible}
-        mode="integral"
-        coordSystem={studentSpec.coordinateSystem}
-        onInsert={handleInsert}
-        onBackspace={handleBackspace}
-        onClear={handleClear}
-        onMoveCursor={handleMoveCursor}
-        onSubmit={handleKeyboardSubmit}
-        onHide={() => setKeyboardVisible(false)}
-        useSystemKeyboard={useSystemKeyboard}
-        onToggleSystemKeyboard={() => setUseSystemKeyboard((p) => !p)}
-      />
+            <View style={styles.progressMetaRow}>
+              <Text style={styles.progressLabel}>
+                {completedExerciseIds.length}/{SOLID_EXERCISES_CATALOG.length} dominados
+              </Text>
+              {completedExerciseIds.includes(exercise.id) && (
+                <View style={styles.doneTagRow}>
+                  <Ionicons name="checkmark-circle" size={14} color={COLORS.success} />
+                  <Text style={styles.doneTag}>Completado</Text>
+                </View>
+              )}
+            </View>
+            <AnimatedProgressBar progress={masteryRatio} color={COLORS.success} height={5} />
+          </SurfaceCard>
+
+          {/* Prompt & 3D Viewport in Portrait */}
+          {!isSplitView && (
+            <>
+              {promptCardNode}
+              <View style={styles.viewportWrap}>
+                <SolidViewport3D
+                  solidModel={exerciseSolid}
+                  showXY={showXY}
+                  height={225}
+                  subtitle={`Sugerido: ${CATEGORY_LABELS[exercise.category]}`}
+                  onInteractChange={(interacting) => {
+                    setIsInteracting3D(interacting);
+                    if (interacting) setKeyboardVisible(false);
+                  }}
+                />
+              </View>
+            </>
+          )}
+
+          <View style={styles.helperRow}>
+            {!isSplitView && (
+              <ActionChip
+                label="Sombra XY"
+                icon="layers-outline"
+                compact
+                active={showXY}
+                onPress={() => setShowXY((p) => !p)}
+              />
+            )}
+
+            <ActionChip
+              label={`Pista (${hintLevel}/${exercise.hints.length})`}
+              icon="bulb-outline"
+              compact
+              active={hintLevel > 0}
+              accentColor={COLORS.warning}
+              activeBg={COLORS.warningSoft}
+              onPress={() => setHintLevel((h) => Math.min(exercise.hints.length, h + 1))}
+            />
+
+            <ActionChip
+              label="Solución"
+              icon="key-outline"
+              compact
+              onPress={revealSolution}
+            />
+          </View>
+
+          {hintLevel > 0 && (
+            <View style={styles.hintBox}>
+              {exercise.hints.slice(0, hintLevel).map((h, i) => (
+                <View key={i} style={styles.hintRow}>
+                  <Ionicons name="bulb" size={14} color={COLORS.warning} />
+                  <Text style={styles.hintText}>
+                    Pista {i + 1}: {h}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* Live integral preview without revealing result */}
+          <IntegralFormulaCard
+            spec={studentSpec}
+            hideResult
+            activeField={focusedField}
+            onSelectField={handleFocusField}
+          />
+
+          {/* Student Limits Form */}
+          <SurfaceCard
+            kicker={`Orden: ${formatMathPretty(studentSpec.order.replaceAll('_', ' '))}`}
+            title="Sistema y límites"
+          >
+            <SegmentedControl
+              items={systemItems}
+              value={studentSpec.coordinateSystem}
+              onChange={switchPracticeSystem}
+              compact
+              style={{ marginBottom: 4 }}
+            />
+
+            {renderLimitPair(
+              studentSpec.limits.outerVar,
+              'Externo',
+              COLORS.primary,
+              'outerMin',
+              'outerMax'
+            )}
+            {renderLimitPair(
+              studentSpec.limits.middleVar,
+              'Medio',
+              COLORS.purple,
+              'middleMin',
+              'middleMax'
+            )}
+            {studentSpec.dimension === 'triple' &&
+              renderLimitPair(
+                studentSpec.limits.innerVar ?? 'z',
+                'Interno',
+                COLORS.success,
+                'innerMin',
+                'innerMax'
+              )}
+
+            <View style={[styles.limitBlock, { borderLeftColor: COLORS.primary }]}>
+              <Text style={styles.varHeader}>Integrando f</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  focusedField === 'integrand' && {
+                    borderColor: COLORS.primary,
+                    backgroundColor: COLORS.surfaceElevated,
+                  },
+                ]}
+                value={studentSpec.integrand}
+                showSoftInputOnFocus={useSystemKeyboard}
+                onFocus={() => handleFocusField('integrand')}
+                onChangeText={(t) => updateField('integrand', t)}
+                onSelectionChange={(e) => {
+                  cursorMapRef.current.integrand = e.nativeEvent.selection.start;
+                }}
+                placeholder="1"
+                placeholderTextColor={COLORS.textSubtle}
+                autoCapitalize="none"
+              />
+            </View>
+          </SurfaceCard>
+
+          <TactilePressable style={styles.verifyBtn} onPress={handleVerify}>
+            <Ionicons name="checkmark-done" size={ICON_SIZE.lg} color="#FFFFFF" />
+            <Text style={styles.verifyBtnText}>Verificar mis límites</Text>
+          </TactilePressable>
+
+          {feedback && (
+            <Animated.View
+              entering={reducedMotion ? undefined : FEEDBACK_ENTER}
+              style={[
+                styles.feedbackBox,
+                feedback.isCorrect ? styles.feedbackOk : styles.feedbackErr,
+              ]}
+            >
+              <View style={styles.feedbackTitleRow}>
+                <Ionicons
+                  name={feedback.isCorrect ? 'checkmark-circle' : 'alert-circle'}
+                  size={ICON_SIZE.lg}
+                  color={feedback.isCorrect ? COLORS.success : COLORS.dangerText}
+                />
+                <Text style={styles.feedbackMsg}>{feedback.message}</Text>
+              </View>
+
+              {feedback.diagnosticTips.map((tip, i) => (
+                <Text key={i} style={styles.tipText}>
+                  • {tip}
+                </Text>
+              ))}
+
+              {feedback.isCorrect && (
+                <>
+                  <View style={styles.conceptRow}>
+                    <Ionicons name="book-outline" size={15} color={COLORS.primary} />
+                    <Text style={styles.conceptNote}>{exercise.conceptNote}</Text>
+                  </View>
+                  <TactilePressable
+                    style={styles.nextBtn}
+                    onPress={() =>
+                      setPracticeExerciseIndex(
+                        (practiceExerciseIndex + 1) % SOLID_EXERCISES_CATALOG.length
+                      )
+                    }
+                  >
+                    <Text style={styles.nextBtnText}>Siguiente ejercicio</Text>
+                    <Ionicons name="arrow-forward" size={ICON_SIZE.sm} color="#FFFFFF" />
+                  </TactilePressable>
+                </>
+              )}
+            </Animated.View>
+          )}
+        </ScrollView>
+
+        <GeoGebraMathKeyboard
+          visible={keyboardVisible}
+          mode="integral"
+          coordSystem={studentSpec.coordinateSystem}
+          onInsert={handleInsert}
+          onBackspace={handleBackspace}
+          onClear={handleClear}
+          onMoveCursor={handleMoveCursor}
+          onSubmit={handleKeyboardSubmit}
+          onHide={() => setKeyboardVisible(false)}
+          useSystemKeyboard={useSystemKeyboard}
+          onToggleSystemKeyboard={() => setUseSystemKeyboard((p) => !p)}
+        />
       </View>
 
       {/* Exercise Picker Modal */}
@@ -656,29 +637,42 @@ export default function PracticeScreen() {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
+            <View style={styles.modalGrabber} />
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Elegir ejercicio</Text>
-              <TouchableOpacity
+              <View>
+                <Text style={styles.modalTitle}>Elegir ejercicio</Text>
+                <Text style={styles.modalSubtitle}>
+                  {completedExerciseIds.length} de {SOLID_EXERCISES_CATALOG.length} completados
+                </Text>
+              </View>
+              <TactilePressable
                 style={styles.modalClose}
+                hitSlop={6}
                 onPress={() => setPickerVisible(false)}
+                accessibilityLabel="Cerrar selector"
               >
-                <Ionicons name="close" size={20} color={COLORS.text} />
-              </TouchableOpacity>
+                <Ionicons name="close" size={ICON_SIZE.lg} color={COLORS.text} />
+              </TactilePressable>
             </View>
             <ScrollView style={styles.modalList}>
               {SOLID_EXERCISES_CATALOG.map((ex, idx) => {
                 const active = idx === practiceExerciseIndex;
                 const done = completedExerciseIds.includes(ex.id);
                 return (
-                  <TouchableOpacity
+                  <TactilePressable
                     key={ex.id}
+                    scaleTo={0.98}
                     style={[styles.modalRow, active && styles.modalRowActive]}
                     onPress={() => {
                       setPracticeExerciseIndex(idx);
                       setPickerVisible(false);
                     }}
                   >
-                    <Text style={styles.modalNum}>#{idx + 1}</Text>
+                    <View style={[styles.modalNumBadge, active && styles.modalNumBadgeActive]}>
+                      <Text style={[styles.modalNum, active && { color: '#FFFFFF' }]}>
+                        #{idx + 1}
+                      </Text>
+                    </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.modalRowTitle}>{ex.title}</Text>
                       <Text style={styles.modalRowSub}>
@@ -688,7 +682,7 @@ export default function PracticeScreen() {
                     {done && (
                       <Ionicons name="checkmark-circle" size={18} color={COLORS.success} />
                     )}
-                  </TouchableOpacity>
+                  </TactilePressable>
                 );
               })}
             </ScrollView>
@@ -709,7 +703,7 @@ const styles = StyleSheet.create({
   },
   leftSplitPane: {
     flex: 1,
-    padding: 12,
+    padding: SPACING.md,
     gap: 8,
   },
   splitViewportWrap: {
@@ -728,15 +722,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    padding: 14,
+    padding: SPACING.md + 2,
     paddingBottom: 34,
   },
   progressCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 12,
     marginBottom: 10,
   },
   progressHeader: {
@@ -753,14 +742,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     backgroundColor: COLORS.surfaceElevated,
     borderRadius: RADII.sm,
-    paddingHorizontal: 10,
-    minHeight: 40,
+    paddingHorizontal: 11,
+    minHeight: 42,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
   },
   pickerTitle: {
     color: COLORS.text,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '800',
     flex: 1,
     marginRight: 4,
@@ -770,8 +759,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   navBtn: {
-    width: 40,
-    height: 40,
+    width: 42,
+    height: 42,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
@@ -789,6 +778,8 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontSize: 12,
     fontWeight: '700',
+    fontFamily: MATH_FONT,
+    fontVariant: ['tabular-nums'],
   },
   doneTagRow: {
     flexDirection: 'row',
@@ -800,28 +791,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  progressTrack: {
-    height: 6,
-    backgroundColor: COLORS.border,
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: COLORS.success,
-  },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 12,
+  promptCard: {
     marginBottom: 10,
   },
   prompt: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
+    ...TYPOGRAPHY.body,
+    color: COLORS.text,
     marginBottom: 10,
   },
   eqRow: {
@@ -835,10 +810,10 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: COLORS.surfaceInset,
     borderRadius: RADII.sm,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
     borderWidth: 1,
     borderColor: COLORS.border,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
   },
   dot: {
     width: 8,
@@ -851,85 +826,39 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontFamily: MATH_FONT,
   },
+  viewportWrap: {
+    marginBottom: 10,
+  },
   helperRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
-    marginTop: 10,
     marginBottom: 10,
-  },
-  helperBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 5,
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.sm,
-    minHeight: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  helperBtnActive: {
-    backgroundColor: COLORS.primaryBg,
-    borderColor: COLORS.primary,
-  },
-  helperBtnText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
   },
   hintBox: {
-    backgroundColor: 'rgba(251, 191, 36, 0.1)',
-    borderRadius: RADII.md,
+    backgroundColor: COLORS.warningSoft,
     borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.35)',
-    padding: 10,
-    marginBottom: 10,
+    borderColor: COLORS.warningBorder,
+    borderRadius: RADII.md,
+    padding: 12,
     gap: 6,
+    marginBottom: 10,
   },
   hintRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 6,
+    gap: 7,
   },
   hintText: {
-    color: '#FDE68A',
-    fontSize: 12,
-    lineHeight: 17,
+    color: COLORS.text,
+    fontSize: 12.5,
+    lineHeight: 18,
     flex: 1,
-  },
-  formTitle: {
-    color: COLORS.primary,
-    fontSize: 13,
-    fontWeight: '700',
-    marginBottom: 8,
-  },
-  sysRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginBottom: 4,
-  },
-  sysChip: {
-    flex: 1,
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: RADII.sm,
-    minHeight: 38,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  sysChipActive: {
-    backgroundColor: COLORS.primaryBg,
-    borderColor: COLORS.primary,
-  },
-  sysChipText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
   },
   limitBlock: {
     marginTop: 10,
+    paddingLeft: 10,
+    borderLeftWidth: 2.5,
   },
   varHeader: {
     color: COLORS.textSecondary,
@@ -963,12 +892,12 @@ const styles = StyleSheet.create({
   },
   verifyBtn: {
     flexDirection: 'row',
-    gap: 8,
-    backgroundColor: COLORS.successBg,
-    borderRadius: RADII.md,
-    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.primaryBg,
+    borderRadius: RADII.md,
+    minHeight: 48,
     marginBottom: 12,
   },
   verifyBtnText: {
@@ -977,128 +906,157 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   feedbackBox: {
-    borderRadius: RADII.md,
-    padding: 12,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    gap: 6,
+    padding: 14,
+    gap: 8,
+    marginBottom: 16,
   },
   feedbackOk: {
-    backgroundColor: 'rgba(4, 120, 87, 0.16)',
-    borderColor: 'rgba(52, 211, 153, 0.45)',
+    backgroundColor: COLORS.successSoft,
+    borderColor: COLORS.successBorder,
   },
   feedbackErr: {
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
-    borderColor: 'rgba(239, 68, 68, 0.45)',
+    backgroundColor: COLORS.dangerSoft,
+    borderColor: COLORS.dangerBorder,
   },
   feedbackTitleRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 8,
   },
   feedbackMsg: {
     color: COLORS.text,
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 14.5,
+    fontWeight: '800',
     flex: 1,
-    lineHeight: 19,
   },
   tipText: {
     color: COLORS.textSecondary,
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 13,
+    lineHeight: 19,
   },
   conceptRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 6,
-    marginTop: 4,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 10,
+    marginTop: 2,
   },
   conceptNote: {
-    color: COLORS.primary,
-    fontSize: 12,
-    lineHeight: 17,
+    color: COLORS.textSecondary,
+    fontSize: 12.5,
+    lineHeight: 18,
     flex: 1,
   },
   nextBtn: {
-    marginTop: 6,
-    backgroundColor: COLORS.primaryBg,
-    borderRadius: RADII.sm,
-    minHeight: 42,
-    justifyContent: 'center',
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORS.successBg,
+    borderRadius: RADII.sm,
+    minHeight: 44,
+    marginTop: 4,
   },
   nextBtnText: {
     color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
+    fontSize: 13.5,
+    fontWeight: '800',
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: COLORS.scrim,
     justifyContent: 'center',
-    padding: 18,
+    alignItems: 'center',
+    padding: SPACING.lg,
   },
   modalCard: {
+    width: '100%',
+    maxWidth: 460,
+    maxHeight: '80%',
     backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.xl,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
-    maxHeight: '78%',
-    overflow: 'hidden',
+    padding: SPACING.md + 2,
+  },
+  modalGrabber: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: COLORS.borderStrong,
+    alignSelf: 'center',
+    marginBottom: 10,
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    marginBottom: 12,
   },
   modalTitle: {
-    color: COLORS.text,
-    fontSize: 16,
-    fontWeight: '800',
+    ...TYPOGRAPHY.title,
+  },
+  modalSubtitle: {
+    ...TYPOGRAPHY.caption,
+    marginTop: 2,
   },
   modalClose: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   modalList: {
-    padding: 10,
+    maxHeight: 420,
   },
   modalRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    padding: 12,
+    padding: 10,
     borderRadius: RADII.md,
-    marginBottom: 6,
-    backgroundColor: COLORS.surfaceInset,
     borderWidth: 1,
     borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceInset,
+    marginBottom: 8,
   },
   modalRowActive: {
     borderColor: COLORS.primary,
+    backgroundColor: COLORS.primarySoft,
+  },
+  modalNumBadge: {
     backgroundColor: COLORS.surfaceElevated,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  modalNumBadgeActive: {
+    backgroundColor: COLORS.primaryBg,
   },
   modalNum: {
-    color: COLORS.primary,
-    fontSize: 13,
+    color: COLORS.textSecondary,
+    fontSize: 12,
     fontWeight: '800',
-    width: 28,
+    fontFamily: MATH_FONT,
   },
   modalRowTitle: {
     color: COLORS.text,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
   },
   modalRowSub: {
     color: COLORS.textMuted,
-    fontSize: 12,
+    fontSize: 11.5,
     marginTop: 2,
   },
 });

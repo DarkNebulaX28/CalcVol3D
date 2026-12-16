@@ -2,6 +2,13 @@ import { AstNode } from './types';
 
 export type CompiledAstFn = (vars: Record<string, number>) => number;
 
+function getConstantValue(node: AstNode): number | null {
+  if (node.type === 'number' || node.type === 'constant') {
+    return node.value;
+  }
+  return null;
+}
+
 export function compileAst(node: AstNode): CompiledAstFn {
   switch (node.type) {
     case 'number': {
@@ -20,10 +27,38 @@ export function compileAst(node: AstNode): CompiledAstFn {
       };
     }
     case 'unary': {
+      const c = getConstantValue(node.operand);
+      if (c !== null) {
+        const val = node.op === '-' ? -c : c;
+        return () => val;
+      }
       const inner = compileAst(node.operand);
       return node.op === '-' ? (vars) => -inner(vars) : inner;
     }
     case 'binary': {
+      const lc = getConstantValue(node.left);
+      const rc = getConstantValue(node.right);
+      if (lc !== null && rc !== null) {
+        let folded: number;
+        switch (node.op) {
+          case '+':
+            folded = lc + rc;
+            break;
+          case '-':
+            folded = lc - rc;
+            break;
+          case '*':
+            folded = lc * rc;
+            break;
+          case '/':
+            folded = Math.abs(rc) < 1e-15 ? NaN : lc / rc;
+            break;
+          case '^':
+            folded = Math.pow(lc, rc);
+            break;
+        }
+        return () => folded;
+      }
       const left = compileAst(node.left);
       const right = compileAst(node.right);
       switch (node.op) {
@@ -38,8 +73,29 @@ export function compileAst(node: AstNode): CompiledAstFn {
             const b = right(vars);
             return Math.abs(b) < 1e-15 ? NaN : left(vars) / b;
           };
-        case '^':
+        case '^': {
+          if (rc === 2) {
+            return (vars) => {
+              const v = left(vars);
+              return v * v;
+            };
+          }
+          if (rc === 3) {
+            return (vars) => {
+              const v = left(vars);
+              return v * v * v;
+            };
+          }
+          if (rc === 0.5) {
+            return (vars) => {
+              const v = left(vars);
+              return v < 0 ? NaN : Math.sqrt(v);
+            };
+          }
+          if (rc === 1) return left;
+          if (rc === 0) return () => 1;
           return (vars) => Math.pow(left(vars), right(vars));
+        }
       }
     }
     case 'call': {

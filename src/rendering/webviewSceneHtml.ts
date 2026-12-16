@@ -6,7 +6,7 @@ export function buildWebViewSceneHtml(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #060A14; touch-action: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #070B14; touch-action: none; }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; }
   .axis-pill {
     position: absolute;
@@ -14,7 +14,7 @@ export function buildWebViewSceneHtml(): string {
     top: 0;
     padding: 1px 5px;
     border-radius: 6px;
-    background: rgba(8, 13, 26, 0.72);
+    background: rgba(7, 11, 20, 0.78);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 12px;
     font-weight: 800;
@@ -37,7 +37,7 @@ export function buildWebViewSceneHtml(): string {
     left: 0;
     padding: 0 3px;
     border-radius: 4px;
-    background: rgba(8, 13, 26, 0.68);
+    background: rgba(7, 11, 20, 0.74);
     color: #94A3B8;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 10px;
@@ -59,8 +59,8 @@ export function buildWebViewSceneHtml(): string {
     gap: 4px;
     padding: 2px 6px;
     border-radius: 999px;
-    background: rgba(15, 23, 42, 0.88);
-    border: 1px solid #334155;
+    background: rgba(13, 19, 34, 0.90);
+    border: 1px solid rgba(148, 163, 184, 0.26);
     color: #F8FAFC;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 10px;
@@ -358,8 +358,11 @@ export function buildWebViewSceneHtml(): string {
     showWireframe: true,
     showNumbers: true,
     clipEnabled: false,
-    clipPlane: [0, 0, 1, 0]
+    clipPlane: [0, 0, 1, 0],
+    maxDpr: 2
   };
+  var presetIsCustom = false;
+  var lastNumbersVisible = true;
 
   var tickData = [];
   var tickEls = [];
@@ -401,7 +404,7 @@ export function buildWebViewSceneHtml(): string {
   }
 
   function resizeIfNeeded() {
-    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    var dpr = Math.min(window.devicePixelRatio || 1, state.maxDpr || 2);
     var w = canvas.clientWidth || 320;
     var h = canvas.clientHeight || 260;
     var pw = Math.round(w * dpr);
@@ -455,7 +458,7 @@ export function buildWebViewSceneHtml(): string {
   function draw() {
     var sz = resizeIfNeeded();
     gl.viewport(0, 0, sz.pw, sz.ph);
-    gl.clearColor(0.039, 0.059, 0.118, 1.0);
+    gl.clearColor(0.027, 0.043, 0.078, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -521,47 +524,50 @@ export function buildWebViewSceneHtml(): string {
     updateLabel(lblY, projectToScreen([0, Math.max(2.5, b.maxY + 0.7), 0], mvp, sz.cssW, sz.cssH));
     updateLabel(lblZ, projectToScreen([0, 0, Math.max(2.5, b.maxZ + 0.7)], mvp, sz.cssW, sz.cssH));
 
-    var placed = [];
-    for (var ti = 0; ti < tickEls.length; ti++) {
-      var tel = tickEls[ti];
-      if (!state.showNumbers || ti >= tickData.length) {
-        tel.style.display = 'none';
-        continue;
-      }
-      var tp = projectToScreen(tickData[ti].pos, mvp, sz.cssW, sz.cssH);
-      if (!tp) {
-        tel.style.display = 'none';
-        continue;
-      }
-      var tooClose = false;
-      for (var pi = 0; pi < placed.length; pi++) {
-        if (Math.abs(placed[pi][0] - tp[0]) < 24 && Math.abs(placed[pi][1] - tp[1]) < 16) {
-          tooClose = true;
-          break;
+    if (state.showNumbers || lastNumbersVisible) {
+      lastNumbersVisible = state.showNumbers;
+      var placed = [];
+      for (var ti = 0; ti < tickEls.length; ti++) {
+        var tel = tickEls[ti];
+        if (!state.showNumbers || ti >= tickData.length) {
+          tel.style.display = 'none';
+          continue;
         }
+        var tp = projectToScreen(tickData[ti].pos, mvp, sz.cssW, sz.cssH);
+        if (!tp) {
+          tel.style.display = 'none';
+          continue;
+        }
+        var tooClose = false;
+        for (var pi = 0; pi < placed.length; pi++) {
+          if (Math.abs(placed[pi][0] - tp[0]) < 24 && Math.abs(placed[pi][1] - tp[1]) < 16) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) {
+          tel.style.display = 'none';
+          continue;
+        }
+        placed.push(tp);
+        tel.style.display = 'block';
+        tel.style.transform = 'translate3d(' + (tp[0] - 8).toFixed(1) + 'px,' + (tp[1] - 7).toFixed(1) + 'px,0)';
       }
-      if (tooClose) {
-        tel.style.display = 'none';
-        continue;
-      }
-      placed.push(tp);
-      tel.style.display = 'block';
-      tel.style.transform = 'translate3d(' + (tp[0] - 8).toFixed(1) + 'px,' + (tp[1] - 7).toFixed(1) + 'px,0)';
-    }
 
-    for (var mi = 0; mi < markerEls.length; mi++) {
-      var mel = markerEls[mi];
-      if (!state.showNumbers || mi >= markerData.length) {
-        mel.style.display = 'none';
-        continue;
+      for (var mi = 0; mi < markerEls.length; mi++) {
+        var mel = markerEls[mi];
+        if (!state.showNumbers || mi >= markerData.length) {
+          mel.style.display = 'none';
+          continue;
+        }
+        var mp = projectToScreen(markerData[mi].pos, mvp, sz.cssW, sz.cssH);
+        if (!mp) {
+          mel.style.display = 'none';
+          continue;
+        }
+        mel.style.display = 'flex';
+        mel.style.transform = 'translate3d(' + (mp[0] + 6).toFixed(1) + 'px,' + (mp[1] - 11).toFixed(1) + 'px,0)';
       }
-      var mp = projectToScreen(markerData[mi].pos, mvp, sz.cssW, sz.cssH);
-      if (!mp) {
-        mel.style.display = 'none';
-        continue;
-      }
-      mel.style.display = 'flex';
-      mel.style.transform = 'translate3d(' + (mp[0] + 6).toFixed(1) + 'px,' + (mp[1] - 11).toFixed(1) + 'px,0)';
     }
   }
 
@@ -732,7 +738,10 @@ export function buildWebViewSceneHtml(): string {
       } else {
         state.az = drag.az - (t[0].clientX - drag.sx) * 0.011;
         state.el = Math.max(-1.45, Math.min(1.45, drag.el + (t[0].clientY - drag.sy) * 0.01));
-        postRN({ type: 'preset', value: 'custom' });
+        if (!presetIsCustom) {
+          presetIsCustom = true;
+          postRN({ type: 'preset', value: 'custom' });
+        }
       }
     }
     scheduleDraw();
@@ -782,37 +791,41 @@ export function buildWebViewSceneHtml(): string {
       for (var i = 0; i < refBufs.length; i++) deleteMesh(refBufs[i]);
       refBufs = (p.refs || []).map(uploadMesh).filter(Boolean);
 
-      for (var j = 0; j < projBufs.length; j++) deleteMesh(projBufs[j]);
-      projBufs = (p.projs || []).map(uploadMesh).filter(Boolean);
+      if (p.projs !== undefined || p.projLines !== undefined) {
+        for (var j = 0; j < projBufs.length; j++) deleteMesh(projBufs[j]);
+        projBufs = (p.projs || []).map(uploadMesh).filter(Boolean);
 
-      for (var k = 0; k < projLineBufs.length; k++) deleteLines(projLineBufs[k]);
-      projLineBufs = (p.projLines || []).map(function (o) {
-        var pos = b64ToF32(o.lines);
-        if (!pos.length) return null;
-        var col = new Float32Array(pos.length);
-        for (var q = 0; q < pos.length / 3; q++) {
-          col[q * 3] = o.color[0]; col[q * 3 + 1] = o.color[1]; col[q * 3 + 2] = o.color[2];
-        }
-        return uploadLines(pos, col);
-      }).filter(Boolean);
-
-      deleteMesh(sliceBuf);
-      sliceBuf = p.slice ? uploadMesh(p.slice) : null;
-
-      deleteLines(sliceOutlineBuf);
-      if (p.sliceLines) {
-        var sp = b64ToF32(p.sliceLines);
-        if (sp.length) {
-          var sc = new Float32Array(sp.length);
-          for (var m = 0; m < sp.length / 3; m++) {
-            sc[m * 3] = 1.0; sc[m * 3 + 1] = 0.68; sc[m * 3 + 2] = 0.2;
+        for (var k = 0; k < projLineBufs.length; k++) deleteLines(projLineBufs[k]);
+        projLineBufs = (p.projLines || []).map(function (o) {
+          var pos = b64ToF32(o.lines);
+          if (!pos.length) return null;
+          var col = new Float32Array(pos.length);
+          for (var q = 0; q < pos.length / 3; q++) {
+            col[q * 3] = o.color[0]; col[q * 3 + 1] = o.color[1]; col[q * 3 + 2] = o.color[2];
           }
-          sliceOutlineBuf = uploadLines(sp, sc);
+          return uploadLines(pos, col);
+        }).filter(Boolean);
+      }
+
+      if (p.slice !== undefined || p.sliceLines !== undefined) {
+        deleteMesh(sliceBuf);
+        sliceBuf = p.slice ? uploadMesh(p.slice) : null;
+
+        deleteLines(sliceOutlineBuf);
+        if (p.sliceLines) {
+          var sp = b64ToF32(p.sliceLines);
+          if (sp.length) {
+            var sc = new Float32Array(sp.length);
+            for (var m = 0; m < sp.length / 3; m++) {
+              sc[m * 3] = 1.0; sc[m * 3 + 1] = 0.68; sc[m * 3 + 2] = 0.2;
+            }
+            sliceOutlineBuf = uploadLines(sp, sc);
+          } else {
+            sliceOutlineBuf = null;
+          }
         } else {
           sliceOutlineBuf = null;
         }
-      } else {
-        sliceOutlineBuf = null;
       }
 
       deleteMesh(curtainBuf); curtainBuf = null;
@@ -855,14 +868,55 @@ export function buildWebViewSceneHtml(): string {
       buildGuides(p.bounds, p.wireframe);
       scheduleDraw();
     },
+    setProjections: function (p) {
+      for (var j = 0; j < projBufs.length; j++) deleteMesh(projBufs[j]);
+      projBufs = (p.projs || []).map(uploadMesh).filter(Boolean);
+
+      for (var k = 0; k < projLineBufs.length; k++) deleteLines(projLineBufs[k]);
+      projLineBufs = (p.projLines || []).map(function (o) {
+        var pos = b64ToF32(o.lines);
+        if (!pos.length) return null;
+        var col = new Float32Array(pos.length);
+        for (var q = 0; q < pos.length / 3; q++) {
+          col[q * 3] = o.color[0]; col[q * 3 + 1] = o.color[1]; col[q * 3 + 2] = o.color[2];
+        }
+        return uploadLines(pos, col);
+      }).filter(Boolean);
+      scheduleDraw();
+    },
+    setSlice: function (p) {
+      deleteMesh(sliceBuf);
+      sliceBuf = p && p.slice ? uploadMesh(p.slice) : null;
+
+      deleteLines(sliceOutlineBuf);
+      if (p && p.sliceLines) {
+        var sp = b64ToF32(p.sliceLines);
+        if (sp.length) {
+          var sc = new Float32Array(sp.length);
+          for (var m = 0; m < sp.length / 3; m++) {
+            sc[m * 3] = 1.0; sc[m * 3 + 1] = 0.68; sc[m * 3 + 2] = 0.2;
+          }
+          sliceOutlineBuf = uploadLines(sp, sc);
+        } else {
+          sliceOutlineBuf = null;
+        }
+      } else {
+        sliceOutlineBuf = null;
+      }
+      scheduleDraw();
+    },
     setVisuals: function (v) {
       state.showWireframe = !!v.showWireframe;
       state.showNumbers = v.showNumbers !== false;
       state.clipEnabled = !!v.clipEnabled;
       state.clipPlane = v.clipPlane || [0, 0, 1, 0];
+      if (typeof v.maxDpr === 'number' && v.maxDpr > 0) {
+        state.maxDpr = v.maxDpr;
+      }
       scheduleDraw();
     },
     setCamera: function (c) {
+      presetIsCustom = false;
       state.az = c.azimuth;
       state.el = c.elevation;
       state.dist = c.distance;

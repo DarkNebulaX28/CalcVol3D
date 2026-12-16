@@ -1,13 +1,21 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   LayoutChangeEvent,
   PanResponder,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { COLORS, RADII } from '../theme/tokens';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { DURATION, EASE_OUT } from '../theme/motion';
+import { COLORS, ICON_SIZE, MATH_FONT, RADII } from '../theme/tokens';
+import { TactilePressable } from './TactilePressable';
 
 interface PrecisionSliderProps {
   min: number;
@@ -20,7 +28,9 @@ interface PrecisionSliderProps {
   onInteractChange?: (interacting: boolean) => void;
 }
 
-export function PrecisionSlider({
+const TICK_POSITIONS = [0, 0.25, 0.5, 0.75, 1];
+
+export function PrecisionSliderBase({
   min,
   max,
   value,
@@ -30,9 +40,12 @@ export function PrecisionSlider({
   onChange,
   onInteractChange,
 }: PrecisionSliderProps) {
+  const reducedMotion = useReducedMotion();
   const [trackWidth, setTrackWidth] = useState(200);
   const trackWidthRef = useRef(200);
   const startValRef = useRef(value);
+  const lastEmittedRef = useRef(value);
+  lastEmittedRef.current = value;
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const onInteractRef = useRef(onInteractChange);
@@ -40,6 +53,11 @@ export function PrecisionSlider({
 
   const boundsRef = useRef({ min, max, step, value });
   boundsRef.current = { min, max, step, value };
+
+  const thumbScale = useSharedValue(1);
+  const thumbAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: thumbScale.get() }],
+  }));
 
   const clampAndSnap = (raw: number) => {
     const { min: mn, max: mx, step: st } = boundsRef.current;
@@ -56,29 +74,44 @@ export function PrecisionSlider({
         onPanResponderTerminationRequest: () => false,
         onPanResponderGrant: (evt) => {
           onInteractRef.current?.(true);
-          // Tap-to-seek directly on the track
+          if (!reducedMotion) {
+            thumbScale.set(withTiming(1.14, { duration: DURATION.press, easing: EASE_OUT }));
+          }
           const w = Math.max(40, trackWidthRef.current);
           const locX = Math.max(0, Math.min(w, evt.nativeEvent.locationX));
           const span = boundsRef.current.max - boundsRef.current.min;
           const tapped = boundsRef.current.min + (locX / w) * span;
           const snapped = clampAndSnap(tapped);
           startValRef.current = snapped;
-          onChangeRef.current(snapped);
+          if (snapped !== lastEmittedRef.current) {
+            lastEmittedRef.current = snapped;
+            onChangeRef.current(snapped);
+          }
         },
         onPanResponderMove: (_evt, gestureState) => {
           const w = Math.max(40, trackWidthRef.current);
           const span = boundsRef.current.max - boundsRef.current.min;
           const deltaVal = (gestureState.dx / w) * span;
-          onChangeRef.current(clampAndSnap(startValRef.current + deltaVal));
+          const next = clampAndSnap(startValRef.current + deltaVal);
+          if (next !== lastEmittedRef.current) {
+            lastEmittedRef.current = next;
+            onChangeRef.current(next);
+          }
         },
         onPanResponderRelease: () => {
+          if (!reducedMotion) {
+            thumbScale.set(withTiming(1, { duration: DURATION.micro, easing: EASE_OUT }));
+          }
           onInteractRef.current?.(false);
         },
         onPanResponderTerminate: () => {
+          if (!reducedMotion) {
+            thumbScale.set(withTiming(1, { duration: DURATION.micro, easing: EASE_OUT }));
+          }
           onInteractRef.current?.(false);
         },
       }),
-    []
+    [reducedMotion, thumbScale]
   );
 
   const ratio = max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
@@ -96,7 +129,7 @@ export function PrecisionSlider({
     <View style={styles.container}>
       <View style={styles.topRow}>
         <Text style={styles.label}>{label}</Text>
-        <View style={[styles.badge, { borderColor: accentColor }]}>
+        <View style={[styles.badge, { borderColor: accentColor, backgroundColor: `${accentColor}16` }]}>
           <Text style={[styles.badgeText, { color: accentColor }]}>
             {value.toFixed(2)}
           </Text>
@@ -104,13 +137,15 @@ export function PrecisionSlider({
       </View>
 
       <View style={styles.sliderRow}>
-        <TouchableOpacity
+        <TactilePressable
           style={styles.fineBtn}
           hitSlop={4}
+          scaleTo={0.93}
           onPress={() => onChange(clampAndSnap(value - step * 2))}
+          accessibilityLabel={`Disminuir ${label}`}
         >
-          <Text style={styles.fineBtnText}>−</Text>
-        </TouchableOpacity>
+          <Ionicons name="remove" size={ICON_SIZE.md} color={COLORS.text} />
+        </TactilePressable>
 
         <View
           style={styles.trackArea}
@@ -118,28 +153,38 @@ export function PrecisionSlider({
           {...panResponder.panHandlers}
         >
           <View style={styles.trackBg} />
+          {TICK_POSITIONS.map((p) => (
+            <View
+              key={p}
+              pointerEvents="none"
+              style={[styles.tickDot, { left: `${p * 100}%` }]}
+            />
+          ))}
           <View
             style={[
               styles.trackFill,
               { width: `${ratio * 100}%`, backgroundColor: accentColor },
             ]}
           />
-          <View
+          <Animated.View
             pointerEvents="none"
             style={[
               styles.thumb,
               { left: thumbLeft, borderColor: accentColor },
+              thumbAnimatedStyle,
             ]}
           />
         </View>
 
-        <TouchableOpacity
+        <TactilePressable
           style={styles.fineBtn}
           hitSlop={4}
+          scaleTo={0.93}
           onPress={() => onChange(clampAndSnap(value + step * 2))}
+          accessibilityLabel={`Aumentar ${label}`}
         >
-          <Text style={styles.fineBtnText}>+</Text>
-        </TouchableOpacity>
+          <Ionicons name="add" size={ICON_SIZE.md} color={COLORS.text} />
+        </TactilePressable>
       </View>
 
       <View style={styles.minMaxRow}>
@@ -149,6 +194,8 @@ export function PrecisionSlider({
     </View>
   );
 }
+
+export const PrecisionSlider = React.memo(PrecisionSliderBase);
 
 const styles = StyleSheet.create({
   container: {
@@ -162,11 +209,10 @@ const styles = StyleSheet.create({
   },
   label: {
     color: COLORS.textSecondary,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
   },
   badge: {
-    backgroundColor: COLORS.surfaceInset,
     borderRadius: RADII.sm,
     borderWidth: 1,
     paddingHorizontal: 10,
@@ -175,38 +221,44 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 13,
     fontWeight: '800',
+    fontFamily: MATH_FONT,
     fontVariant: ['tabular-nums'],
   },
   sliderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   fineBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.sm + 2,
     backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fineBtnText: {
-    color: COLORS.text,
-    fontSize: 18,
-    fontWeight: '700',
-  },
   trackArea: {
     flex: 1,
-    height: 40,
+    height: 44,
     justifyContent: 'center',
     position: 'relative',
   },
   trackBg: {
     height: 6,
     borderRadius: 3,
-    backgroundColor: COLORS.border,
+    backgroundColor: COLORS.surfaceInset,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  tickDot: {
+    position: 'absolute',
+    width: 2,
+    height: 10,
+    borderRadius: 1,
+    backgroundColor: COLORS.borderStrong,
+    marginLeft: -1,
   },
   trackFill: {
     position: 'absolute',
@@ -220,18 +272,19 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     backgroundColor: COLORS.text,
-    borderWidth: 3,
+    borderWidth: 3.5,
   },
   minMaxRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingHorizontal: 48,
+    paddingHorizontal: 54,
     marginTop: 2,
   },
   minMaxText: {
     color: COLORS.textSubtle,
     fontSize: 11,
     fontWeight: '600',
+    fontFamily: MATH_FONT,
     fontVariant: ['tabular-nums'],
   },
 });

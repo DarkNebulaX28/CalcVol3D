@@ -3,7 +3,10 @@ import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { IntegralStep } from '../domains/IntegralCalculus';
 import { formatMathPretty } from '../domains/MathParser';
-import { COLORS, MATH_FONT, RADII } from '../theme/tokens';
+import { COLORS, ICON_SIZE, MATH_FONT, RADII } from '../theme/tokens';
+import { AnimatedProgressBar } from './AnimatedProgressBar';
+import { SegmentedControl } from './SegmentedControl';
+import { SurfaceCard } from './SurfaceCard';
 import { TactilePressable } from './TactilePressable';
 
 export interface StepByStepGuideProps {
@@ -15,7 +18,12 @@ export interface StepByStepGuideProps {
   onStepAction?: (actionId: string) => void;
 }
 
-export function StepByStepGuide({
+const MODE_ITEMS: Array<{ key: 'guided' | 'all'; label: string }> = [
+  { key: 'guided', label: 'Paso a paso' },
+  { key: 'all', label: 'Ver todos' },
+];
+
+function StepByStepGuideBase({
   steps,
   title = 'Guía paso a paso',
   defaultExpanded = true,
@@ -43,7 +51,7 @@ export function StepByStepGuide({
   if (steps.length === 0) return null;
 
   const activeStep = steps[Math.min(activeIdx, steps.length - 1)];
-  const progressPct = `${Math.round(((activeIdx + 1) / steps.length) * 100)}%`;
+  const progress = (activeIdx + 1) / steps.length;
 
   const renderStepCard = (step: IntegralStep) => (
     <View key={step.stepNumber} style={styles.stepCard}>
@@ -55,14 +63,16 @@ export function StepByStepGuide({
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <Text style={styles.formula}>{formatMathPretty(step.formula)}</Text>
+        <View style={styles.formulaStage}>
+          <Text style={styles.formula}>{formatMathPretty(step.formula)}</Text>
+        </View>
       </ScrollView>
 
       <Text style={styles.explanation}>{step.explanation}</Text>
 
       {step.visualCue && (
         <View style={styles.cueBox}>
-          <Ionicons name="eye-outline" size={15} color={COLORS.primary} />
+          <Ionicons name="eye-outline" size={ICON_SIZE.xs} color={COLORS.primary} />
           <Text style={styles.cueText}>{step.visualCue}</Text>
         </View>
       )}
@@ -72,7 +82,7 @@ export function StepByStepGuide({
           style={styles.actionBtn}
           onPress={() => onStepAction(step.actionId!)}
         >
-          <Ionicons name="cube-outline" size={14} color="#FFFFFF" />
+          <Ionicons name="cube-outline" size={ICON_SIZE.xs} color="#FFFFFF" />
           <Text style={styles.actionBtnText}>{step.actionLabel}</Text>
         </TactilePressable>
       )}
@@ -80,20 +90,23 @@ export function StepByStepGuide({
   );
 
   return (
-    <View style={styles.container}>
+    <SurfaceCard style={styles.container}>
       <TouchableOpacity
         style={styles.header}
         onPress={() => setExpanded((prev) => !prev)}
         activeOpacity={0.75}
       >
-        <Text style={styles.title} numberOfLines={1}>
-          {title} ({steps.length})
-        </Text>
+        <View style={styles.headerLeft}>
+          <Ionicons name="git-commit-outline" size={ICON_SIZE.md} color={COLORS.primary} />
+          <Text style={styles.title} numberOfLines={1}>
+            {title} ({steps.length})
+          </Text>
+        </View>
         <View style={styles.toggleRow}>
           <Text style={styles.toggle}>{expanded ? 'Ocultar' : 'Ver pasos'}</Text>
           <Ionicons
             name={expanded ? 'chevron-up' : 'chevron-down'}
-            size={16}
+            size={ICON_SIZE.sm}
             color={COLORS.primary}
           />
         </View>
@@ -101,54 +114,33 @@ export function StepByStepGuide({
 
       {expanded && (
         <View style={styles.body}>
-          {/* Mode switch: Paso a paso vs Todos */}
           <View style={styles.modeBar}>
-            <View style={styles.modePills}>
-              <TouchableOpacity
-                style={[styles.modePill, mode === 'guided' && styles.modePillActive]}
-                onPress={() => setMode('guided')}
-              >
-                <Text
-                  style={[
-                    styles.modePillText,
-                    mode === 'guided' && styles.modePillTextActive,
-                  ]}
-                >
-                  Paso a paso
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modePill, mode === 'all' && styles.modePillActive]}
-                onPress={() => setMode('all')}
-              >
-                <Text
-                  style={[
-                    styles.modePillText,
-                    mode === 'all' && styles.modePillTextActive,
-                  ]}
-                >
-                  Ver todos
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <SegmentedControl
+              items={MODE_ITEMS}
+              value={mode}
+              onChange={setMode}
+              compact
+              style={styles.modeSegment}
+            />
 
             {mode === 'guided' && (
               <Text style={styles.counterText}>
-                Paso {activeIdx + 1} de {steps.length}
+                {activeIdx + 1} / {steps.length}
               </Text>
             )}
           </View>
 
           {mode === 'guided' ? (
             <View>
-              {/* Numbered step selector + progress */}
               <View style={styles.stepperRow}>
                 {steps.map((s, idx) => {
                   const isActive = idx === activeIdx;
                   const isDone = idx < activeIdx;
                   return (
-                    <TouchableOpacity
+                    <TactilePressable
                       key={s.stepNumber}
+                      scaleTo={0.94}
+                      hitSlop={4}
                       style={[
                         styles.stepDot,
                         isDone && styles.stepDotDone,
@@ -157,26 +149,32 @@ export function StepByStepGuide({
                       onPress={() => selectStep(idx)}
                       accessibilityLabel={`Ir al paso ${s.stepNumber}`}
                     >
-                      <Text
-                        style={[
-                          styles.stepDotText,
-                          (isActive || isDone) && styles.stepDotTextActive,
-                        ]}
-                      >
-                        {s.stepNumber}
-                      </Text>
-                    </TouchableOpacity>
+                      {isDone ? (
+                        <Ionicons name="checkmark" size={13} color={COLORS.success} />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.stepDotText,
+                            isActive && styles.stepDotTextActive,
+                          ]}
+                        >
+                          {s.stepNumber}
+                        </Text>
+                      )}
+                    </TactilePressable>
                   );
                 })}
               </View>
 
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: progressPct as `${number}%` }]} />
-              </View>
+              <AnimatedProgressBar
+                progress={progress}
+                color={COLORS.primary}
+                height={4}
+                style={styles.progressBar}
+              />
 
               {renderStepCard(activeStep)}
 
-              {/* Previous / Next navigation */}
               <View style={styles.navRow}>
                 <TactilePressable
                   style={[styles.navBtn, activeIdx === 0 && styles.navBtnDisabled]}
@@ -185,7 +183,7 @@ export function StepByStepGuide({
                 >
                   <Ionicons
                     name="arrow-back"
-                    size={15}
+                    size={ICON_SIZE.xs}
                     color={activeIdx === 0 ? COLORS.textSubtle : COLORS.text}
                   />
                   <Text
@@ -217,7 +215,7 @@ export function StepByStepGuide({
                   </Text>
                   <Ionicons
                     name="arrow-forward"
-                    size={15}
+                    size={ICON_SIZE.xs}
                     color={activeIdx === steps.length - 1 ? COLORS.textSubtle : COLORS.text}
                   />
                 </TactilePressable>
@@ -228,25 +226,28 @@ export function StepByStepGuide({
           )}
         </View>
       )}
-    </View>
+    </SurfaceCard>
   );
 }
 
+export const StepByStepGuide = React.memo(StepByStepGuideBase);
+
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 12,
     marginBottom: 16,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    minHeight: 34,
+    minHeight: 36,
     gap: 8,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    flex: 1,
   },
   title: {
     color: COLORS.text,
@@ -265,54 +266,34 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   body: {
-    marginTop: 8,
-    gap: 8,
+    marginTop: 10,
+    gap: 10,
   },
   modeBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
-  modePills: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.surfaceInset,
-    borderRadius: RADII.pill,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: 3,
-  },
-  modePill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADII.pill,
-  },
-  modePillActive: {
-    backgroundColor: COLORS.primaryBg,
-  },
-  modePillText: {
-    color: COLORS.textMuted,
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  modePillTextActive: {
-    color: '#FFFFFF',
+  modeSegment: {
+    flex: 1,
+    maxWidth: 230,
   },
   counterText: {
     color: COLORS.textMuted,
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '700',
+    fontFamily: MATH_FONT,
     fontVariant: ['tabular-nums'],
   },
   stepperRow: {
     flexDirection: 'row',
     gap: 6,
-    marginBottom: 6,
+    marginBottom: 8,
   },
   stepDot: {
     flex: 1,
-    height: 30,
+    height: 32,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceInset,
     borderWidth: 1,
@@ -321,8 +302,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stepDotDone: {
-    backgroundColor: 'rgba(52, 211, 153, 0.14)',
-    borderColor: 'rgba(52, 211, 153, 0.45)',
+    backgroundColor: COLORS.successSoft,
+    borderColor: COLORS.successBorder,
   },
   stepDotActive: {
     backgroundColor: COLORS.primaryBg,
@@ -332,30 +313,21 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontSize: 12,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   stepDotTextActive: {
     color: '#FFFFFF',
   },
-  progressTrack: {
-    height: 3,
-    backgroundColor: COLORS.surfaceInset,
-    borderRadius: RADII.pill,
-    overflow: 'hidden',
-    marginBottom: 8,
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: COLORS.primary,
-    borderRadius: RADII.pill,
+  progressBar: {
+    marginBottom: 10,
   },
   stepCard: {
     backgroundColor: COLORS.surfaceInset,
     borderRadius: RADII.md,
-    padding: 10,
-    marginTop: 4,
+    padding: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
-    gap: 7,
+    gap: 8,
   },
   stepHeader: {
     flexDirection: 'row',
@@ -374,6 +346,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   stepTitle: {
     color: COLORS.text,
@@ -381,15 +354,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     flex: 1,
   },
+  formulaStage: {
+    backgroundColor: COLORS.surface,
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.primary,
+    borderRadius: RADII.xs,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
   formula: {
     color: COLORS.primary,
     fontSize: 13,
     fontWeight: '600',
     fontFamily: MATH_FONT,
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADII.sm,
   },
   explanation: {
     color: COLORS.textSecondary,
@@ -400,17 +377,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 6,
-    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    backgroundColor: COLORS.primarySoft,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.3)',
+    borderColor: COLORS.primaryBorder,
     borderRadius: RADII.sm,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   cueText: {
     color: COLORS.textSecondary,
-    fontSize: 11.5,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 17,
     flex: 1,
   },
   actionBtn: {
@@ -420,19 +397,19 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: COLORS.primaryBg,
     borderRadius: RADII.sm,
-    paddingVertical: 8,
+    minHeight: 40,
     paddingHorizontal: 12,
     marginTop: 2,
   },
   actionBtnText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
   },
   navRow: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 8,
+    marginTop: 10,
   },
   navBtn: {
     flex: 1,
@@ -440,15 +417,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 36,
+    minHeight: 42,
     borderRadius: RADII.sm,
     backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
   },
   navBtnNext: {
-    backgroundColor: '#13263E',
-    borderColor: '#1E4068',
+    backgroundColor: COLORS.primarySoft,
+    borderColor: COLORS.primaryBorder,
   },
   navBtnDisabled: {
     opacity: 0.45,

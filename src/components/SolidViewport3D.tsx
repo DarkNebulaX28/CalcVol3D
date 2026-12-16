@@ -1,13 +1,19 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
-  Easing,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { WebView, WebViewMessageEvent, WebViewProps } from 'react-native-webview';
 import type { LineCurveOverlay3D } from '../domains/LineIntegrals';
 import {
@@ -24,7 +30,10 @@ import {
   encodeMesh,
   float32ToBase64,
 } from '../rendering';
-import { COLORS, RADII } from '../theme/tokens';
+import { DURATION, EASE_IN_OUT, EASE_OUT } from '../theme/motion';
+import { getDevicePerformanceProfile } from '../theme/deviceTier';
+import { COLORS, ICON_SIZE, MATH_FONT, RADII } from '../theme/tokens';
+import { TactilePressable } from './TactilePressable';
 
 export interface SolidViewport3DProps {
   solidModel?: SolidModel | null;
@@ -95,7 +104,7 @@ const DEFAULT_VIEWPORT_BOUNDS: BoundingBox3D = {
   maxZ: 3,
 };
 
-export function SolidViewport3D({
+function SolidViewport3DBase({
   solidModel = null,
   lineOverlay = null,
   keyMarkers = [],
@@ -123,19 +132,49 @@ export function SolidViewport3D({
 
   const sceneHtml = useMemo(() => buildWebViewSceneHtml(), []);
 
-  const hintOpacity = useRef(new Animated.Value(1)).current;
+  const reducedMotion = useReducedMotion();
+  const hintOpacity = useSharedValue(1);
   const hintDismissedRef = useRef(false);
+  const pulseOpacity = useSharedValue(1);
+
+  useEffect(() => {
+    if (isUpdating && !reducedMotion) {
+      pulseOpacity.set(
+        withRepeat(
+          withSequence(
+            withTiming(0.35, { duration: 450, easing: EASE_IN_OUT }),
+            withTiming(1, { duration: 450, easing: EASE_IN_OUT })
+          ),
+          -1,
+          false
+        )
+      );
+    } else {
+      cancelAnimation(pulseOpacity);
+      pulseOpacity.set(1);
+    }
+  }, [isUpdating, reducedMotion, pulseOpacity]);
 
   const dismissHint = useCallback(() => {
     if (hintDismissedRef.current) return;
     hintDismissedRef.current = true;
-    Animated.timing(hintOpacity, {
-      toValue: 0,
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [hintOpacity]);
+    hintOpacity.set(
+      reducedMotion
+        ? 0
+        : withTiming(0, {
+            duration: DURATION.enter,
+            easing: EASE_OUT,
+          })
+    );
+  }, [hintOpacity, reducedMotion]);
+
+  const hintAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: hintOpacity.get(),
+  }));
+
+  const pulseAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: pulseOpacity.get(),
+  }));
 
   const effectiveBounds = useMemo<BoundingBox3D>(() => {
     if (solidModel && !solidModel.isEmpty) return solidModel.bounds;
@@ -144,6 +183,31 @@ export function SolidViewport3D({
   }, [solidModel, lineOverlay]);
 
   const buildScenePayload = useCallback(() => {
+    const b = effectiveBounds;
+    return {
+      bounds: b,
+      wireframe: solidModel ? float32ToBase64(solidModel.wireframeEdges) : '',
+      creases: solidModel?.creaseEdges ? float32ToBase64(solidModel.creaseEdges) : null,
+      solid: encodeMesh(solidModel ? solidModel.solidMesh : EMPTY_MESH),
+      refs: solidModel ? solidModel.referenceMeshes.map(encodeMesh) : [],
+      keyMarkers,
+      lineOverlay:
+        lineOverlay && !lineOverlay.isEmpty
+          ? {
+              curveLines: float32ToBase64(lineOverlay.curveLines),
+              arrowLines: float32ToBase64(lineOverlay.arrowLines),
+              vectorFieldLines: float32ToBase64(lineOverlay.vectorFieldLines),
+              vectorFieldColors: float32ToBase64(lineOverlay.vectorFieldColors),
+              curtain:
+                lineOverlay.curtainMesh.vertexCount > 0
+                  ? encodeMesh(lineOverlay.curtainMesh)
+                  : null,
+            }
+          : null,
+    };
+  }, [effectiveBounds, solidModel, lineOverlay, keyMarkers]);
+
+  const buildProjectionsPayload = useCallback(() => {
     const b = effectiveBounds;
     const projs = [];
     const projLines: Array<{ lines: string; color: [number, number, number] }> = [];
@@ -177,33 +241,17 @@ export function SolidViewport3D({
         });
       }
     }
+    return { projs, projLines };
+  }, [effectiveBounds, solidModel, showXY, showXZ, showYZ]);
 
+  const buildSlicePayload = useCallback(() => {
     return {
-      bounds: b,
-      wireframe: solidModel ? float32ToBase64(solidModel.wireframeEdges) : '',
-      creases: solidModel?.creaseEdges ? float32ToBase64(solidModel.creaseEdges) : null,
-      solid: encodeMesh(solidModel ? solidModel.solidMesh : EMPTY_MESH),
-      refs: solidModel ? solidModel.referenceMeshes.map(encodeMesh) : [],
-      projs,
-      projLines,
       slice: sliceData ? encodeMesh(sliceData.mesh3D) : null,
       sliceLines: sliceData ? float32ToBase64(sliceData.contourLines3D) : null,
-      keyMarkers,
-      lineOverlay:
-        lineOverlay && !lineOverlay.isEmpty
-          ? {
-              curveLines: float32ToBase64(lineOverlay.curveLines),
-              arrowLines: float32ToBase64(lineOverlay.arrowLines),
-              vectorFieldLines: float32ToBase64(lineOverlay.vectorFieldLines),
-              vectorFieldColors: float32ToBase64(lineOverlay.vectorFieldColors),
-              curtain:
-                lineOverlay.curtainMesh.vertexCount > 0
-                  ? encodeMesh(lineOverlay.curtainMesh)
-                  : null,
-            }
-          : null,
     };
-  }, [effectiveBounds, solidModel, lineOverlay, keyMarkers, showXY, showXZ, showYZ, sliceData]);
+  }, [sliceData]);
+
+  const maxDpr = getDevicePerformanceProfile().maxDpr;
 
   const buildVisualsPayload = useCallback(() => {
     let clipEnabled = false;
@@ -215,8 +263,8 @@ export function SolidViewport3D({
       else if (axis === 'Y') clipPlane = [0, 1, 0, sliceData.value];
       else clipPlane = [1, 0, 0, sliceData.value];
     }
-    return { showWireframe, showNumbers, clipEnabled, clipPlane };
-  }, [clipAtSlice, showWireframe, showNumbers, sliceData]);
+    return { showWireframe, showNumbers, clipEnabled, clipPlane, maxDpr };
+  }, [clipAtSlice, showWireframe, showNumbers, sliceData, maxDpr]);
 
   const pushScene = useCallback(() => {
     if (!readyRef.current || !webviewRef.current) return;
@@ -225,6 +273,22 @@ export function SolidViewport3D({
       `window.__calcvol && window.__calcvol.setScene(${payload}); true;`
     );
   }, [buildScenePayload]);
+
+  const pushProjections = useCallback(() => {
+    if (!readyRef.current || !webviewRef.current) return;
+    const payload = JSON.stringify(buildProjectionsPayload());
+    webviewRef.current.injectJavaScript(
+      `window.__calcvol && window.__calcvol.setProjections(${payload}); true;`
+    );
+  }, [buildProjectionsPayload]);
+
+  const pushSlice = useCallback(() => {
+    if (!readyRef.current || !webviewRef.current) return;
+    const payload = JSON.stringify(buildSlicePayload());
+    webviewRef.current.injectJavaScript(
+      `window.__calcvol && window.__calcvol.setSlice(${payload}); true;`
+    );
+  }, [buildSlicePayload]);
 
   const pushVisuals = useCallback(() => {
     if (!readyRef.current || !webviewRef.current) return;
@@ -237,6 +301,14 @@ export function SolidViewport3D({
   useEffect(() => {
     pushScene();
   }, [pushScene]);
+
+  useEffect(() => {
+    pushProjections();
+  }, [pushProjections]);
+
+  useEffect(() => {
+    pushSlice();
+  }, [pushSlice]);
 
   useEffect(() => {
     pushVisuals();
@@ -252,6 +324,8 @@ export function SolidViewport3D({
         if (msg.type === 'ready') {
           readyRef.current = true;
           pushScene();
+          pushProjections();
+          pushSlice();
           pushVisuals();
         } else if (msg.type === 'interact') {
           onInteractRef.current?.(!!msg.active);
@@ -265,7 +339,7 @@ export function SolidViewport3D({
         // Ignore malformed messages
       }
     },
-    [dismissHint, pushScene, pushVisuals]
+    [dismissHint, pushScene, pushProjections, pushSlice, pushVisuals]
   );
 
   const setPresetView = (preset: CameraPreset, az: number, el: number, d = 8.5, resetPan = false) => {
@@ -320,6 +394,8 @@ export function SolidViewport3D({
         onLoadEnd={() => {
           readyRef.current = true;
           pushScene();
+          pushProjections();
+          pushSlice();
           pushVisuals();
         }}
         onMessage={handleMessage}
@@ -334,31 +410,33 @@ export function SolidViewport3D({
 
       {/* Top-left compact volume pill */}
       <View style={styles.topLeftBadge} pointerEvents="none">
-        {isUpdating && <View style={styles.updatingDot} />}
+        {isUpdating && <Animated.View style={[styles.updatingDot, pulseAnimatedStyle]} />}
         <Text style={styles.badgeTitle}>
           {isUpdating ? 'Actualizando 3D...' : badgeLabel}
         </Text>
       </View>
 
-      {/* Top-right clean glass buttons (36x36): 123, Mover, Centrar, Expandir */}
+      {/* Top-right clean glass buttons: 123, Mover, Centrar, Expandir */}
       <View style={styles.topRightRow}>
-        <TouchableOpacity
+        <TactilePressable
           style={[
             styles.glassIconBtn,
             showNumbers && styles.glassIconBtnActive,
           ]}
           hitSlop={6}
+          scaleTo={0.93}
           onPress={() => setShowNumbers((v) => !v)}
           accessibilityLabel={showNumbers ? 'Ocultar números 3D' : 'Mostrar números 3D'}
         >
           <Text style={[styles.numBtnText, showNumbers && styles.numBtnTextActive]}>123</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
+        </TactilePressable>
+        <TactilePressable
           style={[
             styles.glassIconBtn,
             interactionMode === 'pan' && styles.glassIconBtnActive,
           ]}
           hitSlop={6}
+          scaleTo={0.93}
           onPress={toggleInteractionMode}
           accessibilityLabel={
             interactionMode === 'pan' ? 'Cambiar a rotar' : 'Mover libremente por el plano'
@@ -366,38 +444,40 @@ export function SolidViewport3D({
         >
           <Ionicons
             name="hand-left-outline"
-            size={18}
+            size={ICON_SIZE.md}
             color={interactionMode === 'pan' ? '#FFFFFF' : COLORS.text}
           />
-        </TouchableOpacity>
-        <TouchableOpacity
+        </TactilePressable>
+        <TactilePressable
           style={styles.glassIconBtn}
           hitSlop={6}
+          scaleTo={0.93}
           onPress={() => setPresetView('iso', 0.72, 0.52, 8.5, true)}
           accessibilityLabel="Centrar cámara"
         >
-          <Ionicons name="refresh-outline" size={19} color={COLORS.text} />
-        </TouchableOpacity>
+          <Ionicons name="refresh-outline" size={ICON_SIZE.md} color={COLORS.text} />
+        </TactilePressable>
         {onToggleExpand && (
-          <TouchableOpacity
+          <TactilePressable
             style={styles.glassIconBtn}
             hitSlop={6}
+            scaleTo={0.93}
             onPress={onToggleExpand}
             accessibilityLabel={isExpanded ? 'Compactar visor' : 'Ampliar visor'}
           >
             <Ionicons
               name={isExpanded ? 'contract-outline' : 'expand-outline'}
-              size={19}
+              size={ICON_SIZE.md}
               color={COLORS.text}
             />
-          </TouchableOpacity>
+          </TactilePressable>
         )}
       </View>
 
       {/* Empty region warning */}
       {(showEmptySolid || showEmptyLine) && (
         <View style={styles.emptyBanner} pointerEvents="none">
-          <Ionicons name="alert-circle-outline" size={15} color="#FFFFFF" />
+          <Ionicons name="alert-circle-outline" size={16} color="#FFFFFF" />
           <Text style={styles.emptyText}>
             {showEmptyLine
               ? 'Curva vacía o inválida. Revisa la parametrización r(t).'
@@ -409,7 +489,7 @@ export function SolidViewport3D({
       {/* Fade-out gesture hint */}
       <Animated.View
         pointerEvents="none"
-        style={[styles.hintToast, { opacity: hintOpacity }]}
+        style={[styles.hintToast, hintAnimatedStyle]}
       >
         <Text style={styles.hintText}>1 dedo: rotar · 2 dedos: mover y zoom</Text>
       </Animated.View>
@@ -424,10 +504,11 @@ export function SolidViewport3D({
             { key: 'yz', label: 'YZ', az: 0, el: 0.05, d: 9 },
           ] as Array<{ key: CameraPreset; label: string; az: number; el: number; d: number }>
         ).map((v) => (
-          <TouchableOpacity
+          <TactilePressable
             key={v.key}
             style={[styles.dockBtn, activePreset === v.key && styles.dockBtnActive]}
-            hitSlop={4}
+            hitSlop={6}
+            scaleTo={0.94}
             onPress={() => setPresetView(v.key, v.az, v.el, v.d)}
           >
             <Text
@@ -438,29 +519,33 @@ export function SolidViewport3D({
             >
               {v.label}
             </Text>
-          </TouchableOpacity>
+          </TactilePressable>
         ))}
         <View style={styles.dockDivider} />
-        <TouchableOpacity
+        <TactilePressable
           style={styles.dockZoomBtn}
-          hitSlop={4}
+          hitSlop={6}
+          scaleTo={0.92}
           onPress={() => adjustZoom(1.2)}
           accessibilityLabel="Alejar"
         >
-          <Ionicons name="remove" size={16} color={COLORS.textSecondary} />
-        </TouchableOpacity>
-        <TouchableOpacity
+          <Ionicons name="remove" size={ICON_SIZE.sm} color={COLORS.textSecondary} />
+        </TactilePressable>
+        <TactilePressable
           style={styles.dockZoomBtn}
-          hitSlop={4}
+          hitSlop={6}
+          scaleTo={0.92}
           onPress={() => adjustZoom(-1.2)}
           accessibilityLabel="Acercar"
         >
-          <Ionicons name="add" size={16} color={COLORS.textSecondary} />
-        </TouchableOpacity>
+          <Ionicons name="add" size={ICON_SIZE.sm} color={COLORS.textSecondary} />
+        </TactilePressable>
       </View>
     </View>
   );
 }
+
+export const SolidViewport3D = React.memo(SolidViewport3DBase);
 
 const styles = StyleSheet.create({
   wrapper: {
@@ -486,10 +571,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    backgroundColor: COLORS.glassStrong,
     borderRadius: RADII.pill,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
   },
@@ -503,6 +588,7 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     fontSize: 12,
     fontWeight: '700',
+    fontFamily: MATH_FONT,
     fontVariant: ['tabular-nums'],
   },
   topRightRow: {
@@ -510,13 +596,13 @@ const styles = StyleSheet.create({
     top: 8,
     right: 8,
     flexDirection: 'row',
-    gap: 5,
+    gap: 6,
   },
   glassIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    backgroundColor: 'rgba(15, 23, 42, 0.84)',
+    width: 38,
+    height: 38,
+    borderRadius: RADII.sm + 2,
+    backgroundColor: COLORS.glassStrong,
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
@@ -526,6 +612,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 10.5,
     fontWeight: '800',
+    fontFamily: MATH_FONT,
   },
   numBtnTextActive: {
     color: '#FFFFFF',
@@ -536,9 +623,9 @@ const styles = StyleSheet.create({
   },
   hintToast: {
     position: 'absolute',
-    bottom: 50,
+    bottom: 54,
     alignSelf: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    backgroundColor: COLORS.glassStrong,
     borderRadius: RADII.pill,
     paddingHorizontal: 12,
     paddingVertical: 4,
@@ -556,7 +643,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.86)',
+    backgroundColor: COLORS.glassStrong,
     borderRadius: RADII.pill,
     paddingHorizontal: 6,
     paddingVertical: 4,
@@ -565,8 +652,8 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   dockBtn: {
-    paddingHorizontal: 10,
-    height: 30,
+    paddingHorizontal: 11,
+    height: 32,
     borderRadius: RADII.pill,
     justifyContent: 'center',
     alignItems: 'center',
@@ -589,24 +676,26 @@ const styles = StyleSheet.create({
     marginHorizontal: 3,
   },
   dockZoomBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
   },
   emptyBanner: {
     position: 'absolute',
-    bottom: 48,
+    bottom: 52,
     left: 12,
     right: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
     backgroundColor: 'rgba(185, 28, 28, 0.92)',
+    borderWidth: 1,
+    borderColor: COLORS.dangerBorder,
     borderRadius: RADII.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
   emptyText: {
     color: '#FFFFFF',

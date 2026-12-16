@@ -37,27 +37,42 @@ export interface ExtractIsosurfaceOptions {
   ) => [number, number, number];
 }
 
-function interpolateVertex(
+function interpolateVertexInto(
+  out: [number, number, number],
   p1: [number, number, number],
   p2: [number, number, number],
   v1: number,
   v2: number,
   exactField?: (x: number, y: number, z: number) => number
-): [number, number, number] {
-  if (Math.abs(v1) < 1e-7) return p1;
-  if (Math.abs(v2) < 1e-7) return p2;
-  if (Math.abs(v1 - v2) < 1e-7) return p1;
+): void {
+  if (Math.abs(v1) < 1e-7) {
+    out[0] = p1[0];
+    out[1] = p1[1];
+    out[2] = p1[2];
+    return;
+  }
+  if (Math.abs(v2) < 1e-7) {
+    out[0] = p2[0];
+    out[1] = p2[1];
+    out[2] = p2[2];
+    return;
+  }
+  if (Math.abs(v1 - v2) < 1e-7) {
+    out[0] = p1[0];
+    out[1] = p1[1];
+    out[2] = p1[2];
+    return;
+  }
 
   let t = -v1 / (v2 - v1);
   if (t < 0) t = 0;
   else if (t > 1) t = 1;
 
   if (!exactField) {
-    return [
-      p1[0] + t * (p2[0] - p1[0]),
-      p1[1] + t * (p2[1] - p1[1]),
-      p1[2] + t * (p2[2] - p1[2]),
-    ];
+    out[0] = p1[0] + t * (p2[0] - p1[0]);
+    out[1] = p1[1] + t * (p2[1] - p1[1]);
+    out[2] = p1[2] + t * (p2[2] - p1[2]);
+    return;
   }
 
   // 4-step bisection refinement on exactField so vertices sit smoothly on curved surfaces
@@ -79,11 +94,9 @@ function interpolateVertex(
     mid = 0.5 * (a + b);
   }
 
-  return [
-    p1[0] + mid * (p2[0] - p1[0]),
-    p1[1] + mid * (p2[1] - p1[1]),
-    p1[2] + mid * (p2[2] - p1[2]),
-  ];
+  out[0] = p1[0] + mid * (p2[0] - p1[0]);
+  out[1] = p1[1] + mid * (p2[1] - p1[1]);
+  out[2] = p1[2] + mid * (p2[2] - p1[2]);
 }
 
 function sampleGradient(
@@ -145,42 +158,73 @@ export function extractIsosurface(
   const normOut: number[] = [];
   const colOut: number[] = [];
 
-  const cornerPos: [number, number, number][] = new Array(8);
+  const cornerPos: [number, number, number][] = Array.from({ length: 8 }, () => [0, 0, 0]);
   const cornerVal = new Float64Array(8);
-  const edgeVerts: [number, number, number][] = new Array(12);
+  const edgeVerts: [number, number, number][] = Array.from({ length: 12 }, () => [0, 0, 0]);
+  const faceNormal: [number, number, number] = [0, 0, 0];
 
-  const idx = (i: number, j: number, k: number) => (k * ny + j) * nx + i;
+  const rowStride = nx;
+  const sliceStride = nx * ny;
 
   for (let k = 0; k < nz - 1; k++) {
+    const z0 = bounds.minZ + k * dz;
+    const z1 = z0 + dz;
+    const kBase = k * sliceStride;
     for (let j = 0; j < ny - 1; j++) {
+      const y0 = bounds.minY + j * dy;
+      const y1 = y0 + dy;
+      const jkBase = kBase + j * rowStride;
       for (let i = 0; i < nx - 1; i++) {
+        const base = jkBase + i;
+        const v0 = field[base];
+        const v1 = field[base + 1];
+        const v2 = field[base + 1 + rowStride];
+        const v3 = field[base + rowStride];
+        const v4 = field[base + sliceStride];
+        const v5 = field[base + 1 + sliceStride];
+        const v6 = field[base + 1 + rowStride + sliceStride];
+        const v7 = field[base + rowStride + sliceStride];
+
         let cubeIndex = 0;
-        for (let c = 0; c < 8; c++) {
-          const [ox, oy, oz] = CORNER_OFFSETS[c];
-          const gi = i + ox;
-          const gj = j + oy;
-          const gk = k + oz;
-          const val = field[idx(gi, gj, gk)];
-          cornerVal[c] = val;
-          cornerPos[c] = [
-            bounds.minX + gi * dx,
-            bounds.minY + gj * dy,
-            bounds.minZ + gk * dz,
-          ];
-          if (val <= 0) {
-            cubeIndex |= 1 << c;
-          }
-        }
+        if (v0 <= 0) cubeIndex |= 1;
+        if (v1 <= 0) cubeIndex |= 2;
+        if (v2 <= 0) cubeIndex |= 4;
+        if (v3 <= 0) cubeIndex |= 8;
+        if (v4 <= 0) cubeIndex |= 16;
+        if (v5 <= 0) cubeIndex |= 32;
+        if (v6 <= 0) cubeIndex |= 64;
+        if (v7 <= 0) cubeIndex |= 128;
 
         const edgeMask = EDGE_TABLE[cubeIndex];
         if (edgeMask === 0) {
           continue;
         }
 
+        cornerVal[0] = v0;
+        cornerVal[1] = v1;
+        cornerVal[2] = v2;
+        cornerVal[3] = v3;
+        cornerVal[4] = v4;
+        cornerVal[5] = v5;
+        cornerVal[6] = v6;
+        cornerVal[7] = v7;
+
+        const x0 = bounds.minX + i * dx;
+        const x1 = x0 + dx;
+        cornerPos[0][0] = x0; cornerPos[0][1] = y0; cornerPos[0][2] = z0;
+        cornerPos[1][0] = x1; cornerPos[1][1] = y0; cornerPos[1][2] = z0;
+        cornerPos[2][0] = x1; cornerPos[2][1] = y1; cornerPos[2][2] = z0;
+        cornerPos[3][0] = x0; cornerPos[3][1] = y1; cornerPos[3][2] = z0;
+        cornerPos[4][0] = x0; cornerPos[4][1] = y0; cornerPos[4][2] = z1;
+        cornerPos[5][0] = x1; cornerPos[5][1] = y0; cornerPos[5][2] = z1;
+        cornerPos[6][0] = x1; cornerPos[6][1] = y1; cornerPos[6][2] = z1;
+        cornerPos[7][0] = x0; cornerPos[7][1] = y1; cornerPos[7][2] = z1;
+
         for (let e = 0; e < 12; e++) {
           if (edgeMask & (1 << e)) {
             const [c1, c2] = EDGE_CONNECTIONS[e];
-            edgeVerts[e] = interpolateVertex(
+            interpolateVertexInto(
+              edgeVerts[e],
               cornerPos[c1],
               cornerPos[c2],
               cornerVal[c1],
@@ -206,7 +250,7 @@ export function extractIsosurface(
           let nxN = uy * vz - uz * vy;
           let nyN = uz * vx - ux * vz;
           let nzN = ux * vy - uy * vx;
-          const len = Math.hypot(nxN, nyN, nzN);
+          const len = Math.sqrt(nxN * nxN + nyN * nyN + nzN * nzN);
           if (len < 1e-10) {
             continue;
           }
@@ -228,7 +272,9 @@ export function extractIsosurface(
             p2 = tmp;
           }
 
-          const faceNormal: [number, number, number] = [nxN, nyN, nzN];
+          faceNormal[0] = nxN;
+          faceNormal[1] = nyN;
+          faceNormal[2] = nzN;
           const [r, g, b] = colorResolver(cx, cy, cz);
 
           posOut.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);

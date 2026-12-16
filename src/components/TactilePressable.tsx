@@ -1,12 +1,22 @@
-import React, { useRef } from 'react';
+import React from 'react';
 import {
-  Animated,
-  Easing,
+  AccessibilityRole,
+  AccessibilityState,
   Insets,
   Pressable,
   StyleProp,
   ViewStyle,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { DURATION, EASE_OUT, SPRING_SETTLE } from '../theme/motion';
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface TactilePressableProps {
   children: React.ReactNode;
@@ -17,6 +27,8 @@ interface TactilePressableProps {
   hitSlop?: number | Insets;
   scaleTo?: number;
   accessibilityLabel?: string;
+  accessibilityRole?: AccessibilityRole;
+  accessibilityState?: AccessibilityState;
 }
 
 export function TactilePressable({
@@ -28,45 +40,65 @@ export function TactilePressable({
   hitSlop = 4,
   scaleTo = 0.97,
   accessibilityLabel,
+  accessibilityRole = 'button',
+  accessibilityState,
 }: TactilePressableProps) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const reducedMotion = useReducedMotion();
+  const scale = useSharedValue(1);
+  const opacity = useSharedValue(1);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.get() }],
+    opacity: disabled ? 0.45 : opacity.get(),
+  }));
 
   const handlePressIn = () => {
     if (disabled) return;
-    Animated.timing(scale, {
-      toValue: scaleTo,
-      duration: 95,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
+    if (!reducedMotion) {
+      scale.set(
+        withTiming(scaleTo, {
+          duration: DURATION.press,
+          easing: EASE_OUT,
+        })
+      );
+    }
+    opacity.set(
+      withTiming(0.9, {
+        duration: DURATION.press,
+        easing: EASE_OUT,
+      })
+    );
   };
 
   const handlePressOut = () => {
-    Animated.spring(scale, {
-      toValue: 1,
-      tension: 280,
-      friction: 20,
-      useNativeDriver: true,
-    }).start();
+    if (!reducedMotion) {
+      scale.set(withSpring(1, SPRING_SETTLE));
+    } else {
+      scale.set(1);
+    }
+    opacity.set(
+      withTiming(1, {
+        duration: DURATION.micro,
+        easing: EASE_OUT,
+      })
+    );
   };
 
   return (
-    <Pressable
+    <AnimatedPressable
       onPress={onPress}
       onLongPress={onLongPress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       disabled={disabled}
       hitSlop={hitSlop}
-      accessibilityRole="button"
+      pressRetentionOffset={16}
+      accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
-      style={({ pressed }) => [
-        { opacity: disabled ? 0.45 : pressed ? 0.92 : 1 },
-      ]}
+      accessibilityState={accessibilityState ?? (disabled ? { disabled: true } : undefined)}
+      style={[style, animatedStyle]}
     >
-      <Animated.View style={[style, { transform: [{ scale }] }]}>
-        {children}
-      </Animated.View>
-    </Pressable>
+      {children}
+    </AnimatedPressable>
   );
 }
