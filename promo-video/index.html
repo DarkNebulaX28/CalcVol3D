@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html
+  lang="es"
+  data-composition-variables='[
+    {"id":"color-ground","type":"color","label":"Obsidian Ground","default":"#060913"},
+    {"id":"color-studio","type":"color","label":"Studio Ground","default":"#F2F5FA"},
+    {"id":"color-paper","type":"color","label":"Paper Ground","default":"#ECEAE4"},
+    {"id":"color-ink","type":"color","label":"Obsidian Ink","default":"#F8FAFC"},
+    {"id":"color-studio-ink","type":"color","label":"Studio Ink","default":"#0A0F1E"},
+    {"id":"color-accent","type":"color","label":"Primary Accent","default":"#38BDF8"},
+    {"id":"color-studio-accent","type":"color","label":"Studio Accent","default":"#0284C7"},
+    {"id":"color-slice","type":"color","label":"Slice Accent","default":"#EA580C"},
+    {"id":"font-display","type":"string","label":"Display Font","default":"Outfit"},
+    {"id":"headline-reveal","type":"string","label":"Reveal Subhead","default":"De la ecuación al volumen"},
+    {"id":"cta-line","type":"string","label":"End Card CTA","default":"Disponible para Android · GitHub Releases"},
+    {"id":"repo-url","type":"string","label":"Repository URL","default":"github.com/DarkNebulaX28/CalcVol3D"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CalcVol 3D — Launch Film</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --color-ground: #060913;
+        --color-studio: #F2F5FA;
+        --color-paper: #ECEAE4;
+        --color-ink: #F8FAFC;
+        --color-studio-ink: #0A0F1E;
+        --color-accent: #38BDF8;
+        --color-studio-accent: #0284C7;
+        --color-slice: #EA580C;
+        --font-display: 'Outfit', sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html, body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--color-paper);
+        font-family: 'Inter', sans-serif;
+      }
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="36"
+      data-width="1920"
+      data-height="1080"
+      data-motion-blur="on"
+    >
+      <!-- Track 1: 7 sequential bar-locked scenes (130 BPM) -->
+      <div
+        id="s01-paper-hook"
+        class="clip"
+        data-composition-id="s01-paper-hook"
+        data-composition-src="compositions/s01-paper-hook.html"
+        data-start="0"
+        data-duration="4.5"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-beat="hook"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="s02-solid-reveal"
+        class="clip"
+        data-composition-id="s02-solid-reveal"
+        data-composition-src="compositions/s02-solid-reveal.html"
+        data-start="4.5"
+        data-duration="3.7"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-beat="reveal"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="s03-slices-projections"
+        class="clip"
+        data-composition-id="s03-slices-projections"
+        data-composition-src="compositions/s03-slices-projections.html"
+        data-start="8.2"
+        data-duration="5.54"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-beat="proof-slices"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="s04-integrals-steps"
+        class="clip"
+        data-composition-id="s04-integrals-steps"
+        data-composition-src="compositions/s04-integrals-steps.html"
+        data-start="13.74"
+        data-duration="5.54"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-beat="proof-integrals"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="s05-line-integrals"
+        class="clip"
+        data-composition-id="s05-line-integrals"
+        data-composition-src="compositions/s05-line-integrals.html"
+        data-start="19.28"
+        data-duration="5.54"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-beat="proof-line"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="s06-library-practice"
+        class="clip"
+        data-composition-id="s06-library-practice"
+        data-composition-src="compositions/s06-library-practice.html"
+        data-start="24.82"
+        data-duration="5.54"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-beat="proof-practice"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <div
+        id="s07-endcard"
+        class="clip"
+        data-composition-id="s07-endcard"
+        data-composition-src="compositions/s07-endcard.html"
+        data-start="30.36"
+        data-duration="5.64"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-beat="endcard"
+        data-width="1920"
+        data-height="1080"
+      ></div>
+
+      <!-- Track 2: Music bed (130 BPM, enters at 4.5s paper-to-3D break) -->
+      <audio
+        id="bgm-main"
+        class="clip"
+        src="assets/audio/bgm.wav"
+        data-start="4.5"
+        data-duration="30"
+        data-track-index="2"
+        data-volume="0.58"
+        data-fade-in="0.2"
+        data-fade-out="1.8"
+      ></audio>
+
+      <!-- Track 3: Non-overlapping UI & transition SFX synced 1 frame after visual cues -->
+      <audio
+        id="sfx-key-1"
+        class="clip"
+        src="assets/audio/sfx-key.mp3"
+        data-start="1.13"
+        data-duration="0.26"
+        data-track-index="3"
+        data-volume="0.8"
+      ></audio>
+      <audio
+        id="sfx-key-2"
+        class="clip"
+        src="assets/audio/sfx-key.mp3"
+        data-start="2.43"
+        data-duration="0.26"
+        data-track-index="3"
+        data-volume="0.85"
+      ></audio>
+      <audio
+        id="sfx-whoosh-break"
+        class="clip"
+        src="assets/audio/sfx-whoosh.mp3"
+        data-start="4.21"
+        data-duration="1.28"
+        data-track-index="3"
+        data-volume="0.95"
+      ></audio>
+      <audio
+        id="sfx-tap-keyboard"
+        class="clip"
+        src="assets/audio/sfx-tap.mp3"
+        data-start="6.35"
+        data-duration="0.55"
+        data-track-index="3"
+        data-volume="0.75"
+      ></audio>
+      <audio
+        id="sfx-tap-slices"
+        class="clip"
+        src="assets/audio/sfx-tap.mp3"
+        data-start="8.2"
+        data-duration="0.55"
+        data-track-index="3"
+        data-volume="0.82"
+      ></audio>
+      <audio
+        id="sfx-tap-integrals"
+        class="clip"
+        src="assets/audio/sfx-tap.mp3"
+        data-start="13.74"
+        data-duration="0.55"
+        data-track-index="3"
+        data-volume="0.82"
+      ></audio>
+      <audio
+        id="sfx-tap-line"
+        class="clip"
+        src="assets/audio/sfx-tap.mp3"
+        data-start="19.28"
+        data-duration="0.55"
+        data-track-index="3"
+        data-volume="0.82"
+      ></audio>
+      <audio
+        id="sfx-tap-practice"
+        class="clip"
+        src="assets/audio/sfx-tap.mp3"
+        data-start="24.82"
+        data-duration="0.55"
+        data-track-index="3"
+        data-volume="0.82"
+      ></audio>
+      <audio
+        id="sfx-riser-end"
+        class="clip"
+        src="assets/audio/sfx-riser.mp3"
+        data-start="29.36"
+        data-duration="3.8"
+        data-track-index="3"
+        data-volume="0.95"
+        data-fade-out="0.6"
+      ></audio>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines['main'] = gsap.timeline({ paused: true });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,150 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: var(--color-paper, #ECEAE4);
+      font-family: 'Inter', sans-serif;
+    }
+
+    #s01-stage {
+      position: absolute;
+      inset: 0;
+      background-color: var(--color-paper, #ECEAE4);
+      background-image:
+        linear-gradient(to right, rgba(17, 24, 39, 0.055) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(17, 24, 39, 0.055) 1px, transparent 1px);
+      background-size: 48px 48px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 0 180px;
+    }
+
+    .s01-kicker {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 28px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      color: #4B5563;
+      margin-bottom: 24px;
+    }
+
+    .s01-math-row {
+      display: flex;
+      align-items: baseline;
+      gap: 28px;
+      margin-bottom: 28px;
+    }
+
+    .s01-integral {
+      font-family: 'EB Garamond', serif;
+      font-size: 132px;
+      font-weight: 700;
+      line-height: 1.05;
+      color: #111827;
+      letter-spacing: -0.02em;
+    }
+
+    .s01-unknown {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 92px;
+      font-weight: 600;
+      color: #0284C7;
+    }
+
+    .s01-cursor {
+      display: inline-block;
+      width: 10px;
+      height: 82px;
+      background: #0284C7;
+      vertical-align: middle;
+      margin-left: 8px;
+    }
+
+    .s01-constraints {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 36px;
+      font-weight: 500;
+      color: #374151;
+      margin-bottom: 52px;
+    }
+
+    .s01-tension {
+      font-family: var(--font-display, 'Outfit'), sans-serif;
+      font-size: 64px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      color: #111827;
+      line-height: 1.15;
+    }
+
+    .s01-tension-accent {
+      color: #0284C7;
+    }
+
+    #s01-shear {
+      position: absolute;
+      inset: 0;
+      background: #060913;
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s01-paper-hook" data-width="1920" data-height="1080">
+    <div id="s01-stage">
+      <div id="s01-kicker-el" class="s01-kicker">CÁLCULO VECTORIAL · EN PAPEL</div>
+
+      <div id="s01-math-el" class="s01-math-row">
+        <span class="s01-integral">∭<sub>E</sub> dV</span>
+        <span class="s01-unknown">= ?<span id="s01-cursor-el" class="s01-cursor"></span></span>
+      </div>
+
+      <div id="s01-constraints-el" class="s01-constraints">
+        0 ≤ z ≤ 4 − x² − y²
+      </div>
+
+      <div id="s01-q1-el" class="clip s01-tension" data-start="1.15" data-duration="3.35">
+        <span id="s01-q1-inner">Ecuaciones planas. <span id="s01-q2-inner" class="s01-tension-accent">¿Y el sólido en 3D?</span></span>
+      </div>
+    </div>
+
+    <div id="s01-shear"></div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Frame 0 is already populated with the integral & constraints; subtle cursor blink
+    tl.fromTo('#s01-cursor-el', { opacity: 1 }, { opacity: 0.12, duration: 0.28, ease: 'power1.inOut' }, 0.3);
+    tl.fromTo('#s01-cursor-el', { opacity: 0.12 }, { opacity: 1, duration: 0.28, ease: 'power1.inOut', immediateRender: false }, 0.6);
+    tl.fromTo('#s01-cursor-el', { opacity: 1 }, { opacity: 0.12, duration: 0.28, ease: 'power1.inOut', immediateRender: false }, 0.9);
+    tl.fromTo('#s01-cursor-el', { opacity: 0.12 }, { opacity: 1, duration: 0.28, ease: 'power1.inOut', immediateRender: false }, 1.2);
+
+    // Tension line enters crisp and holds dead still while read
+    tl.fromTo(
+      '#s01-q1-inner',
+      { opacity: 0, filter: 'blur(8px)' },
+      { opacity: 1, filter: 'blur(0px)', duration: 0.22, ease: 'power4.out' },
+      1.15
+    );
+    tl.fromTo(
+      '#s01-q2-inner',
+      { opacity: 0, filter: 'blur(6px)' },
+      { opacity: 1, filter: 'blur(0px)', duration: 0.2, ease: 'power4.out' },
+      2.45
+    );
+
+    // Paper-to-Obsidian shear wipe at 4.18 -> 4.48s
+    tl.fromTo(
+      '#s01-shear',
+      { clipPath: 'inset(0 0 0 100%)' },
+      { clipPath: 'inset(0 0 0 0%)', duration: 0.3, ease: 'power3.in' },
+      4.18
+    );
+
+    window.__timelines = window.__timelines || {};
+    window.__timelines['s01-paper-hook'] = tl;
+  </script>
+</template>

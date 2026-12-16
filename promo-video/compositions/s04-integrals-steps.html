@@ -1,0 +1,223 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: var(--color-studio, #F2F5FA);
+      font-family: 'Inter', sans-serif;
+    }
+
+    #s04-stage {
+      position: absolute;
+      inset: 0;
+      background: var(--color-studio, #F2F5FA);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 150px;
+    }
+
+    #s04-camera-rig {
+      position: relative;
+      z-index: 3;
+    }
+
+    #s04-phone-wrap {
+      height: 860px;
+      aspect-ratio: 412 / 892;
+      padding: 12px;
+      border-radius: 52px;
+      background: #111827;
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 28px 68px rgba(10, 15, 30, 0.24);
+      position: relative;
+    }
+
+    .s04-screen {
+      width: 100%;
+      height: 100%;
+      border-radius: 40px;
+      overflow: hidden;
+      background: #060913;
+      position: relative;
+    }
+
+    #s04-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    #s04-touch {
+      position: absolute;
+      left: 50%;
+      top: 93%;
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: 3px solid #38BDF8;
+      background: rgba(56, 189, 248, 0.26);
+      pointer-events: none;
+      opacity: 0;
+    }
+
+    #s04-copy {
+      width: 780px;
+      z-index: 2;
+    }
+
+    .s04-kicker {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      color: var(--color-studio-accent, #0284C7);
+      margin-bottom: 20px;
+    }
+
+    .s04-title {
+      font-family: var(--font-display, 'Outfit'), sans-serif;
+      font-size: 80px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.06;
+      color: var(--color-studio-ink, #0A0F1E);
+      margin-bottom: 24px;
+    }
+
+    .s04-body {
+      font-size: 34px;
+      font-weight: 500;
+      line-height: 1.4;
+      color: #334155;
+      margin-bottom: 36px;
+    }
+
+    .s04-result-card {
+      display: inline-flex;
+      align-items: center;
+      gap: 20px;
+      padding: 20px 30px;
+      border-radius: 16px;
+      background: #0A0F1E;
+      color: #F8FAFC;
+      font-family: 'IBM Plex Mono', monospace;
+      font-variant-numeric: tabular-nums;
+      box-shadow: 0 18px 40px rgba(10, 15, 30, 0.16);
+      opacity: 0;
+    }
+
+    .s04-result-val {
+      font-size: 40px;
+      font-weight: 700;
+      color: #38BDF8;
+    }
+
+    .s04-result-approx {
+      font-size: 28px;
+      font-weight: 500;
+      color: #CBD5E1;
+    }
+
+    #s04-flood {
+      position: absolute;
+      inset: 0;
+      background: var(--color-ground, #060913);
+      pointer-events: none;
+      z-index: 5;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s04-integrals-steps" data-width="1920" data-height="1080">
+    <div id="s04-stage">
+      <div id="s04-camera-rig">
+        <div id="s04-phone-wrap">
+          <div class="s04-screen">
+            <video
+              id="s04-video"
+              class="clip"
+              src="assets/captures/app-integrals.mp4"
+              data-start="0"
+              data-duration="5.54"
+              muted
+              playsinline
+            ></video>
+            <div id="s04-touch"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="s04-copy">
+        <div id="s04-kicker-el" class="s04-kicker">DOBLES Y TRIPLES</div>
+        <h2 id="s04-title-el" class="s04-title">
+          Límites, Jacobiano y 5 pasos
+        </h2>
+        <p id="s04-body-el" class="s04-body">
+          Cartesianas, cilíndricas y esféricas con cuadratura Gauss-Legendre y formas cerradas.
+        </p>
+        <div id="s04-result-el" class="s04-result-card">
+          <span class="s04-result-val">V = 8π</span>
+          <span class="s04-result-approx">≈ 25.13274</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="s04-flood"></div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // Enter from right-to-left rebound matching Scene 3 exit
+    tl.fromTo(
+      '#s04-phone-wrap',
+      { opacity: 0.7, x: 180 },
+      { opacity: 1, x: 0, duration: 0.45, ease: 'expo.out' },
+      0
+    );
+
+    tl.fromTo('#s04-kicker-el', { opacity: 0, x: 20 }, { opacity: 1, x: 0, duration: 0.3, ease: 'power4.out' }, 0.1);
+    tl.fromTo('#s04-title-el', { opacity: 0, filter: 'blur(8px)' }, { opacity: 1, filter: 'blur(0px)', duration: 0.34, ease: 'power4.out' }, 0.18);
+    tl.fromTo('#s04-body-el', { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.34, ease: 'power4.out' }, 0.32);
+
+    // Dynamic punch-in onto the triple integral + 25.13274 ≈ 8π card
+    tl.fromTo(
+      '#s04-camera-rig',
+      { scale: 1, x: 0, y: 0 },
+      { scale: 1.4, x: 45, y: 165, duration: 0.58, ease: 'power2.inOut' },
+      1.25
+    );
+
+    tl.fromTo(
+      '#s04-result-el',
+      { opacity: 0, scale: 0.9 },
+      { opacity: 1, scale: 1, duration: 0.34, ease: 'expo.out' },
+      1.6
+    );
+
+    // Pull back cleanly, tap bottom "Línea" tab, and iris-flood to Obsidian for Scene 5
+    tl.fromTo(
+      '#s04-camera-rig',
+      { scale: 1.4, x: 45, y: 165 },
+      { scale: 1, x: 0, y: 0, duration: 0.52, ease: 'power2.inOut', immediateRender: false },
+      3.85
+    );
+    tl.fromTo(
+      '#s04-touch',
+      { opacity: 0, scale: 1.1 },
+      { opacity: 1, scale: 0.85, duration: 0.2, ease: 'power2.out' },
+      4.95
+    );
+    tl.fromTo(
+      '#s04-flood',
+      { clipPath: 'circle(0% at 24% 90%)' },
+      { clipPath: 'circle(150% at 24% 90%)', duration: 0.32, ease: 'power2.inOut' },
+      5.22
+    );
+
+    window.__timelines = window.__timelines || {};
+    window.__timelines['s04-integrals-steps'] = tl;
+  </script>
+</template>

@@ -39,3 +39,19 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# HyperFrames promo videos (caches, intermediate captures & rendered MP4s)
+.hyperframes/
+.capture-diag/
+.capture-raw/
+.capture-web/
+.media/
+.thumbnails/
+.transcode-cache/
+.waveform-cache/
+promo-video/out/
+promo-video-vertical/out/
+promo-video/assets/captures/
+promo-video-vertical/assets/captures/
+promo-video/assets/audio/
+promo-video-vertical/assets/audio/
