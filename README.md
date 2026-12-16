@@ -12,7 +12,7 @@
 [![React Native 0.88](https://img.shields.io/badge/React%20Native-0.88-61DAFB?style=for-the-badge&logo=react&logoColor=080D1A)](https://reactnative.dev)
 [![TypeScript 6.0](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![WebGL Offline](https://img.shields.io/badge/WebGL-100%25%20Offline-0369A1?style=for-the-badge)](./docs/ARCHITECTURE.md)
-[![Vitest 40/40](https://img.shields.io/badge/Tests-40%20Passing-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](./tests)
+[![Vitest 48/48](https://img.shields.io/badge/Tests-48%20Passing-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](./tests)
 [![Descargar APK](https://img.shields.io/github/v/release/DarkNebulaX28/CalcVol3D?style=for-the-badge&logo=android&logoColor=white&label=APK&color=3DDC84)](https://github.com/DarkNebulaX28/CalcVol3D/releases/latest)
 [![Video Promo](https://img.shields.io/badge/Video%20Promo-16%3A9%20%C2%B7%209%3A16-38BDF8?style=for-the-badge&logo=youtube&logoColor=white)](#-video-promocional-oficial)
 [![Multiplatform](https://img.shields.io/badge/Platforms-iOS%20%C2%B7%20Android%20%C2%B7%20Tablet%20%C2%B7%20Web-A78BFA?style=for-the-badge)](#-diseño-adaptativo-y-controles-3d)
@@ -30,7 +30,7 @@
 
 **[⬇️ Descargar la última versión desde GitHub Releases](https://github.com/DarkNebulaX28/CalcVol3D/releases/latest)**
 
-1. Descarga `CalcVol3D-v1.0.0.apk` desde la sección **Assets** del release.
+1. Descarga `CalcVol3D-v1.1.0.apk` desde la sección **Assets** del release.
 2. En tu Android, permite **"Instalar apps de fuentes desconocidas"** para tu navegador o gestor de archivos.
 3. Abre el APK e instala. Funciona **100% offline** (Android 7.0+).
 
@@ -72,7 +72,7 @@ Estudiar **Cálculo Vectorial** suele fallar en la conexión entre la ecuación 
 | :--- | :--- | :--- |
 | **Sólido** | Constructor 3D y Volúmenes | Entrada estilo GeoGebra (desigualdades encadenadas `0 <= z <= 4 - x^2 - y^2`), modo `1er Octante`, sombras `XY`/`XZ`/`YZ`, cortes `A(c)` con recorte en vivo, Undo/Redo y **guía de 5 pasos** del volumen. |
 | **Integrales** | Dobles y Triples | Cartesianas (6 órdenes), Polares, Cilíndricas y Esféricas. Cuadratura Gauss-Legendre, Jacobiano automático, vista previa 3D generada **desde tus límites** y **5 pasos guiados**. |
-| **Línea** | Escalares y Vectoriales | Curvas $\vec{r}(t) = (x(t), y(t), z(t))$, flechas tangentes $\vec{r}'(t)$, campo vectorial coloreado por signo de $\vec{F}\cdot\hat{T}$, cortina escalar, longitud de arco $L$, lazos cerrados y 6 presets. |
+| **Vectorial (Línea y Superficie)** | Escalares, Vectoriales y Flujo | Curvas $\vec{r}(t)$ con cortina/campo vectorial y **Superficies paramétricas** $\vec{r}(u, v)$ ($\iint_S f\,dS$ y flujo $\iint_S \vec{F}\cdot d\vec{S}$) con normal orientada $\hat{n}$, 6 presets y pasos guiados. |
 | **Biblioteca** | 12 Sólidos Clásicos | Catálogo buscable y filtrable (paraboloide truncado, tetraedro, cuña cilíndrica, cono y esfera, Steinmetz, etc.) con apertura directa en **3D**, **Integrales** o **Práctica**. |
 | **Práctica** | Entrenamiento Diagnóstico | Pistas progresivas, sombra `XY` de apoyo y diagnóstico inteligente de errores (límites invertidos, mitades/cuartos de dominio o falta de Jacobiano) con progreso guardado en `AsyncStorage`. |
 
@@ -266,12 +266,14 @@ mobil/
 │   │   ├── SolidGeometry/           # Marching Cubes, surfaceClipper, volumeSteps
 │   │   ├── IntegralCalculus/        # Gauss-Legendre, pistas simbólicas, pasos
 │   │   ├── LineIntegrals/           # Evaluador de línea, geometría 3D, 6 presets
+│   │   ├── SurfaceIntegrals/        # Superficies paramétricas r(u,v), flujo y área 3D
+│   │   ├── AppUpdates/              # Cliente GitHub Releases y comparador semver
 │   │   └── StudyExercises/          # Catálogo de 12 sólidos y verificador diagnóstico
 │   ├── rendering/                   # WebGLSolidRenderer, escena WebView, codec Base64
 │   ├── components/                  # SolidViewport3D (.tsx/.web.tsx), BrandMark, Teclado, Pasos
 │   ├── state/                       # WorkspaceContext (Undo/Redo + persistencia)
 │   └── theme/                       # Tokens, motion, layoutProfile y perfil de dispositivo
-└── tests/                           # 8 suites Vitest (40 pruebas automatizadas)
+└── tests/                           # 10 suites Vitest (48 pruebas automatizadas)
 ```
 
 ---
@@ -288,6 +290,8 @@ mobil/
 | [`tests/rendering.test.ts`](./tests/rendering.test.ts) | Round-trip Base64 `Float32Array` y validación sintáctica del motor WebGL offline. |
 | [`tests/responsive.test.ts`](./tests/responsive.test.ts) | Breakpoints para móvil vertical, móvil horizontal, tablet vertical y tablet horizontal. |
 | [`tests/performance.test.ts`](./tests/performance.test.ts) | Perfil de gama del dispositivo, `COORD_MASK`, constant folding y construcción rápida sin malla 3D. |
+| [`tests/surfaceIntegrals.test.ts`](./tests/surfaceIntegrals.test.ts) | 6 presets paramétricos de superficie/flujo, inversión de orientación normal y geometría 3D. |
+| [`tests/appUpdates.test.ts`](./tests/appUpdates.test.ts) | Comparación semver, parsing de assets APK de GitHub Releases y manejo seguro offline. |
 
 ```powershell
 # Ejecutar pruebas unitarias
@@ -305,7 +309,7 @@ npx.cmd expo export --platform web
 ## 🗺 Roadmap
 
 - [x] **v1.0** — Sólidos 3D con recorte exacto, integrales dobles/triples, integrales de línea, guías paso a paso, modo Práctica, soporte tablet/rotación, interfaz Obsidian Precision Lab, motor de rendimiento adaptativo, logo oficial y **APK de Android en GitHub Releases**.
-- [ ] **v1.1** — Integrales de superficie paramétricas $\vec{r}(u, v)$ y cálculo de flujo $\iint_S \vec{F}\cdot d\vec{S}$.
+- [x] **v1.1** — **Integrales de superficie paramétricas $\vec{r}(u, v)$** y cálculo de flujo $\iint_S \vec{F}\cdot d\vec{S}$, animación vectorial de inicio con el logo oficial y **notificación automática de actualizaciones / descarga de APK desde GitHub Releases**.
 - [ ] **v1.2** — Visualización interactiva de los teoremas de Green, Stokes y Divergencia (Gauss) + exportación de procedimientos en LaTeX/PDF.
 - [ ] **v1.3** — Builds firmados con clave de producción (Google Play / App Store) mediante EAS Build.
 
