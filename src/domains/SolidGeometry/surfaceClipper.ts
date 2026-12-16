@@ -93,6 +93,185 @@ export function detectLinearPlane(c: ParsedConstraint): PlaneInfo | null {
   };
 }
 
+export interface ConeInfo {
+  z0: number;
+  slope: number;
+  inwardSign: 1 | -1;
+}
+
+function findZeroCrossingZ(
+  evalSigned: ScalarFn3D,
+  r: number,
+  zMin: number,
+  zMax: number
+): number | null {
+  const steps = 40;
+  let prevZ = zMin;
+  let prevV = evalSigned(r, 0, prevZ);
+  for (let i = 1; i <= steps; i++) {
+    const z = zMin + ((zMax - zMin) * i) / steps;
+    const v = evalSigned(r, 0, z);
+    if (Number.isFinite(prevV) && Number.isFinite(v) && prevV * v <= 0) {
+      let lo = prevZ;
+      let hi = z;
+      let fLo = prevV;
+      for (let b = 0; b < 22; b++) {
+        const mid = 0.5 * (lo + hi);
+        const fMid = evalSigned(r, 0, mid);
+        if (!Number.isFinite(fMid)) break;
+        if (fLo * fMid <= 0) {
+          hi = mid;
+        } else {
+          lo = mid;
+          fLo = fMid;
+        }
+      }
+      return 0.5 * (lo + hi);
+    }
+    prevZ = z;
+    prevV = v;
+  }
+  return null;
+}
+
+/**
+ * Detects a single-nappe circular cone aligned with the Z-axis: z = z0 + slope * r.
+ */
+export function detectCircularCone(
+  evalSigned: ScalarFn3D,
+  bounds: BoundingBox3D
+): ConeInfo | null {
+  const zMin = bounds.minZ - 1.5;
+  const zMax = bounds.maxZ + 1.5;
+  const r1 = 0.45;
+  const r2 = 1.05;
+  const z1 = findZeroCrossingZ(evalSigned, r1, zMin, zMax);
+  const z2 = findZeroCrossingZ(evalSigned, r2, zMin, zMax);
+  if (z1 === null || z2 === null) return null;
+
+  const slope = (z2 - z1) / (r2 - r1);
+  if (!Number.isFinite(slope) || Math.abs(slope) < 0.08 || Math.abs(slope) > 16) {
+    return null;
+  }
+  const z0 = z1 - slope * r1;
+
+  // Verify exact linearity at r3 = 0.18 and r4 = 0.75 (rejects spheres/paraboloids)
+  const testRadii = [0.18, 0.75, 1.3];
+  const testAngles = [0, 1.05, 2.1, 3.14, 4.2, 5.25];
+  for (const r of testRadii) {
+    const zExpected = z0 + slope * r;
+    for (const ang of testAngles) {
+      const val = evalSigned(r * Math.cos(ang), r * Math.sin(ang), zExpected);
+      if (!Number.isFinite(val) || Math.abs(val) > 2e-3) {
+        return null;
+      }
+    }
+  }
+
+  // Reject if the opposite nappe (z0 - slope * r) is also a zero surface inside bounds
+  const oppZ = z0 - slope * 0.75;
+  if (oppZ >= bounds.minZ + 0.05 && oppZ <= bounds.maxZ - 0.05) {
+    if (Math.abs(evalSigned(0.75, 0, oppZ)) < 2e-3) {
+      return null;
+    }
+  }
+
+  const insideProbe = evalSigned(0, 0, z0 + Math.sign(slope) * 0.25);
+  const inwardSign: 1 | -1 = insideProbe <= 0 ? 1 : -1;
+
+  return { z0, slope, inwardSign };
+}
+
+/**
+ * Builds an exact cone mesh starting cleanly from its apex (0, 0, z0)
+ * so the tip is never truncated by Marching Cubes.
+ */
+export function buildConeMesh(
+  cone: ConeInfo,
+  bounds: BoundingBox3D,
+  color: [number, number, number],
+  radialSegs = 48,
+  heightSegs = 18
+): TriangleMesh {
+  const { z0, slope, inwardSign } = cone;
+  const maxBoxR =
+    Math.hypot(
+      Math.max(Math.abs(bounds.minX), Math.abs(bounds.maxX)),
+      Math.max(Math.abs(bounds.minY), Math.abs(bounds.maxY))
+    ) * 1.15;
+
+  const zLimit = slope > 0 ? bounds.maxZ + 0.2 - z0 : z0 - (bounds.minZ - 0.2);
+  const rByZ = zLimit > 0 ? zLimit / Math.abs(slope) : maxBoxR;
+  const rMax = Math.max(0.2, Math.min(maxBoxR, rByZ));
+
+  const triCount = radialSegs + (heightSegs - 1) * radialSegs * 2;
+  const pos = new Float32Array(triCount * 3 * 3);
+  const norm = new Float32Array(triCount * 3 * 3);
+  const col = new Float32Array(triCount * 3 * 3);
+  let ptr = 0;
+
+  // Outward unit normal at angle theta: proportional to (slope*cos, slope*sin, -1) * orient
+  const nLen = Math.hypot(slope, 1);
+  const nR = (slope / nLen) * inwardSign;
+  const nZ = (-1 / nLen) * inwardSign;
+
+  const pushV = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
+    pos[ptr] = x;
+    pos[ptr + 1] = y;
+    pos[ptr + 2] = z;
+    norm[ptr] = nx;
+    norm[ptr + 1] = ny;
+    norm[ptr + 2] = nz;
+    col[ptr] = color[0];
+    col[ptr + 1] = color[1];
+    col[ptr + 2] = color[2];
+    ptr += 3;
+  };
+
+  for (let ring = 0; ring < heightSegs; ring++) {
+    const r0 = (rMax * ring) / heightSegs;
+    const r1 = (rMax * (ring + 1)) / heightSegs;
+    const zA = z0 + slope * r0;
+    const zB = z0 + slope * r1;
+
+    for (let s = 0; s < radialSegs; s++) {
+      const a0 = (2 * Math.PI * s) / radialSegs;
+      const a1 = (2 * Math.PI * (s + 1)) / radialSegs;
+      const c0 = Math.cos(a0);
+      const s0 = Math.sin(a0);
+      const c1 = Math.cos(a1);
+      const s1 = Math.sin(a1);
+
+      const nx0 = nR * c0;
+      const ny0 = nR * s0;
+      const nx1 = nR * c1;
+      const ny1 = nR * s1;
+
+      if (ring === 0) {
+        const aMid = 0.5 * (a0 + a1);
+        pushV(0, 0, z0, nR * Math.cos(aMid), nR * Math.sin(aMid), nZ);
+        pushV(r1 * c0, r1 * s0, zB, nx0, ny0, nZ);
+        pushV(r1 * c1, r1 * s1, zB, nx1, ny1, nZ);
+      } else {
+        pushV(r0 * c0, r0 * s0, zA, nx0, ny0, nZ);
+        pushV(r1 * c0, r1 * s0, zB, nx0, ny0, nZ);
+        pushV(r1 * c1, r1 * s1, zB, nx1, ny1, nZ);
+
+        pushV(r0 * c0, r0 * s0, zA, nx0, ny0, nZ);
+        pushV(r1 * c1, r1 * s1, zB, nx1, ny1, nZ);
+        pushV(r0 * c1, r0 * s1, zA, nx1, ny1, nZ);
+      }
+    }
+  }
+
+  return {
+    positions: pos,
+    normals: norm,
+    colors: col,
+    vertexCount: triCount * 3,
+  };
+}
+
 export function buildPlaneGridMesh(
   plane: PlaneInfo,
   bounds: BoundingBox3D,

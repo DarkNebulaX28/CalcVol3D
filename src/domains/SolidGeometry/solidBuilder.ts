@@ -15,9 +15,12 @@ import {
   evaluateSolidAtPoint,
 } from './projectionsAndSlices';
 import {
+  buildConeMesh,
   buildPlaneGridMesh,
   ClipperConstraint,
   clipMeshAgainstConstraints,
+  ConeInfo,
+  detectCircularCone,
   detectLinearPlane,
   GradFn3D,
   PlaneInfo,
@@ -91,6 +94,7 @@ interface SurfaceEntry {
   evalSigned: ScalarFn3D;
   gradFn: GradFn3D;
   plane: PlaneInfo | null;
+  cone: ConeInfo | null;
   isBoxCap: boolean;
 }
 
@@ -114,6 +118,7 @@ export function buildSolidFromConstraints(
       fillCoordinateContext(x, y, z, scratch);
       return c.evaluateSignedWithCtx(scratch);
     };
+    const cone = plane ? null : detectCircularCone(evalSigned, bounds);
     const gradFn: GradFn3D = plane
       ? () => [plane.nx, plane.ny, plane.nz]
       : (x, y, z) => {
@@ -130,6 +135,7 @@ export function buildSolidFromConstraints(
       evalSigned,
       gradFn,
       plane,
+      cone,
       isBoxCap: false,
     });
   }
@@ -150,6 +156,7 @@ export function buildSolidFromConstraints(
         evalSigned: (x, y, z) => nx * x + ny * y + nz * z + d,
         gradFn: () => [nx, ny, nz],
         plane: op.plane,
+        cone: null,
         isBoxCap: false,
       });
     }
@@ -174,6 +181,7 @@ export function buildSolidFromConstraints(
         evalSigned: (x, y, z) => nx * x + ny * y + nz * z + d,
         gradFn: () => [nx, ny, nz],
         plane: bp.plane,
+        cone: null,
         isBoxCap: true,
       });
     }
@@ -183,18 +191,70 @@ export function buildSolidFromConstraints(
   const seamLines: number[] = [];
 
   if (activeConstraints.length > 0) {
-    const curveRes = Math.min(resolution, 34);
-    const padX = (bounds.maxX - bounds.minX) * 0.03;
-    const padY = (bounds.maxY - bounds.minY) * 0.03;
-    const padZ = (bounds.maxZ - bounds.minZ) * 0.03;
+    // Fast coarse pre-scan (17x17x17) to tighten Marching Cubes around small solids (e.g. r=1)
+    let tightBounds = bounds;
+    const coarseN = 17;
+    let tMinX = Infinity;
+    let tMaxX = -Infinity;
+    let tMinY = Infinity;
+    let tMaxY = -Infinity;
+    let tMinZ = Infinity;
+    let tMaxZ = -Infinity;
+    const cx0 = firstOctant ? Math.max(0, bounds.minX) : bounds.minX;
+    const cy0 = firstOctant ? Math.max(0, bounds.minY) : bounds.minY;
+    const cz0 = firstOctant ? Math.max(0, bounds.minZ) : bounds.minZ;
+    const cStepX = (bounds.maxX - cx0) / (coarseN - 1);
+    const cStepY = (bounds.maxY - cy0) / (coarseN - 1);
+    const cStepZ = (bounds.maxZ - cz0) / (coarseN - 1);
+
+    for (let k = 0; k < coarseN; k++) {
+      const z = cz0 + k * cStepZ;
+      for (let j = 0; j < coarseN; j++) {
+        const y = cy0 + j * cStepY;
+        for (let i = 0; i < coarseN; i++) {
+          const x = cx0 + i * cStepX;
+          let inside = true;
+          for (let s = 0; s < surfaces.length; s++) {
+            if (!surfaces[s].isBoxCap && surfaces[s].evalSigned(x, y, z) > 1e-4) {
+              inside = false;
+              break;
+            }
+          }
+          if (inside) {
+            if (x < tMinX) tMinX = x;
+            if (x > tMaxX) tMaxX = x;
+            if (y < tMinY) tMinY = y;
+            if (y > tMaxY) tMaxY = y;
+            if (z < tMinZ) tMinZ = z;
+            if (z > tMaxZ) tMaxZ = z;
+          }
+        }
+      }
+    }
+
+    if (Number.isFinite(tMinX)) {
+      tightBounds = {
+        minX: Math.max(bounds.minX, tMinX - cStepX * 1.6),
+        maxX: Math.min(bounds.maxX, tMaxX + cStepX * 1.6),
+        minY: Math.max(bounds.minY, tMinY - cStepY * 1.6),
+        maxY: Math.min(bounds.maxY, tMaxY + cStepY * 1.6),
+        minZ: Math.max(bounds.minZ, tMinZ - cStepZ * 1.6),
+        maxZ: Math.min(bounds.maxZ, tMaxZ + cStepZ * 1.6),
+      };
+    }
+
+    const curveRes = Math.min(resolution, 35) | 1; // Odd resolution aligns sample planes with 0
+    const padX = (tightBounds.maxX - tightBounds.minX) * 0.03;
+    const padY = (tightBounds.maxY - tightBounds.minY) * 0.03;
+    const padZ = (tightBounds.maxZ - tightBounds.minZ) * 0.03;
     const offset = 1.3e-4;
     const curveBounds: BoundingBox3D = {
-      minX: bounds.minX - padX + offset,
-      maxX: bounds.maxX + padX + offset,
-      minY: bounds.minY - padY + offset,
-      maxY: bounds.maxY + padY + offset,
-      minZ: bounds.minZ - padZ + offset,
-      maxZ: bounds.maxZ + padZ + offset,
+      minX: tightBounds.minX - padX + offset,
+      maxX: tightBounds.maxX + padX + offset,
+      minY: tightBounds.minY - padY + offset,
+      maxY: tightBounds.maxY + padY + offset,
+      minZ: tightBounds.minZ - padZ + offset,
+      maxZ: tightBounds.maxZ + padZ + offset,
     };
     const stepX = (curveBounds.maxX - curveBounds.minX) / (curveRes - 1);
     const stepY = (curveBounds.maxY - curveBounds.minY) / (curveRes - 1);
@@ -206,6 +266,8 @@ export function buildSolidFromConstraints(
 
       if (surf.plane) {
         baseMesh = buildPlaneGridMesh(surf.plane, bounds, surf.color, surf.isBoxCap ? 14 : 26);
+      } else if (surf.cone) {
+        baseMesh = buildConeMesh(surf.cone, bounds, surf.color, 48, 18);
       } else {
         const field = new Float32Array(curveRes * curveRes * curveRes);
         for (let k = 0; k < curveRes; k++) {
@@ -256,7 +318,7 @@ export function buildSolidFromConstraints(
 
       const clipped = clipMeshAgainstConstraints(
         baseMesh,
-        surf.plane ? null : surf.evalSigned,
+        surf.plane || surf.cone ? null : surf.evalSigned,
         surf.gradFn,
         others,
         surf.color,
