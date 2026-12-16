@@ -14,9 +14,10 @@
 [![WebGL Offline](https://img.shields.io/badge/WebGL-100%25%20Offline-0369A1?style=for-the-badge)](./docs/ARCHITECTURE.md)
 [![Vitest 40/40](https://img.shields.io/badge/Tests-40%20Passing-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](./tests)
 [![Descargar APK](https://img.shields.io/github/v/release/DarkNebulaX28/CalcVol3D?style=for-the-badge&logo=android&logoColor=white&label=APK&color=3DDC84)](https://github.com/DarkNebulaX28/CalcVol3D/releases/latest)
+[![Video Promo](https://img.shields.io/badge/Video%20Promo-16%3A9%20%C2%B7%209%3A16-38BDF8?style=for-the-badge&logo=youtube&logoColor=white)](#-video-promocional-oficial)
 [![Multiplatform](https://img.shields.io/badge/Platforms-iOS%20%C2%B7%20Android%20%C2%B7%20Tablet%20%C2%B7%20Web-A78BFA?style=for-the-badge)](#-diseño-adaptativo-y-controles-3d)
 
-[Descargar APK](#-descargar-apk-android) · [Por qué CalcVol 3D](#-por-qué-calcvol-3d) · [Módulos](#-módulos-principales) · [Arquitectura](#-arquitectura-e-ingeniería) · [Sintaxis](#-sintaxis-matemática-soportada) · [Inicio rápido](#-inicio-rápido) · [Marca y Logo](#-personalización-de-marca-nombre-y-logo) · [Pruebas](#-calidad-y-suite-de-pruebas) · [Roadmap](#-roadmap)
+[Descargar APK](#-descargar-apk-android) · [Video promo](#-video-promocional-oficial) · [Por qué CalcVol 3D](#-por-qué-calcvol-3d) · [Módulos](#-módulos-principales) · [Arquitectura](#-arquitectura-e-ingeniería) · [Sintaxis](#-sintaxis-matemática-soportada) · [Inicio rápido](#-inicio-rápido) · [Marca y Logo](#-personalización-de-marca-nombre-y-logo) · [Pruebas](#-calidad-y-suite-de-pruebas) · [Roadmap](#-roadmap)
 
 <!-- BRAND:BANNER -->
 <img src="./assets/images/readme-banner.svg" alt="CalcVol 3D — NebulaX Studio" width="100%" />
@@ -35,6 +36,19 @@
 
 > [!NOTE]
 > El APK está firmado con la clave de depuración generada por Expo Prebuild; está pensado para instalación directa (sideload), no para Google Play.
+
+---
+
+## 🎬 Video promocional oficial
+
+Videos producidos en **HyperFrames** con **100% capturas reales** de **CalcVol 3D** en ejecución (sólido WebGL en vivo, teclado matemático, corte `A(c)`, integrales dobles/triples `8π`, integrales de línea vectoriales, biblioteca y verificador diagnóstico):
+
+| Formato | Resolución | Uso ideal | Descarga directa |
+| :--- | :--- | :--- | :--- |
+| **Horizontal (16:9)** | `1920×1080` · 30 fps · 36 s | YouTube / GitHub / Presentaciones | [Descargar `CalcVol3D-Promo-v1.0.mp4`](https://github.com/DarkNebulaX28/CalcVol3D/releases/download/v1.0.0/CalcVol3D-Promo-v1.0.mp4) |
+| **Vertical (9:16)** | `1080×1920` · 30 fps · 36 s | Reels / TikTok / YouTube Shorts | [Descargar `CalcVol3D-Promo-v1.0-Vertical.mp4`](https://github.com/DarkNebulaX28/CalcVol3D/releases/download/v1.0.0/CalcVol3D-Promo-v1.0-Vertical.mp4) |
+
+> Los proyectos fuente editables viven en [`promo-video/`](./promo-video) y [`promo-video-vertical/`](./promo-video-vertical).
 
 ---
 
@@ -243,6 +257,8 @@ mobil/
 ├── assets/images/                   # Logo oficial (SVG) + iconos, splash y readme-banner.svg
 ├── docs/
 │   └── ARCHITECTURE.md              # Referencia técnica detallada
+├── promo-video/                     # Proyecto HyperFrames del video promocional 16:9
+├── promo-video-vertical/            # Proyecto HyperFrames del video vertical 9:16
 ├── src/
 │   ├── config/brand.ts              # Configuración centralizada de nombre y logo
 │   ├── domains/
