@@ -27,6 +27,9 @@ describe('LineIntegrals & parametric t parser', () => {
       expect(res.steps[0].visualCue).toBeTruthy();
       expect(res.steps[1].formula).toContain("r'");
       expect(res.arcLength).toBeGreaterThan(0);
+      expect(res.metrics).toBeDefined();
+      expect(res.metrics!.keyMarkers.length).toBeGreaterThanOrEqual(1);
+      expect(res.metrics!.maxSpeed).toBeGreaterThan(0);
     }
   });
 

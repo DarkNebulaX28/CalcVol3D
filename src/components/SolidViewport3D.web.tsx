@@ -81,6 +81,8 @@ const DEFAULT_VIEWPORT_BOUNDS: BoundingBox3D = {
 export function SolidViewport3D({
   solidModel = null,
   lineOverlay = null,
+  keyMarkers = [],
+  defaultShowNumbers = true,
   showXY = false,
   showXZ = false,
   showYZ = false,
@@ -101,6 +103,7 @@ export function SolidViewport3D({
   const [glError, setGlError] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<CameraPreset>('iso');
   const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
+  const [showNumbers, setShowNumbers] = useState(defaultShowNumbers);
   const sizeRef = useRef({ width: 320, height });
 
   const hintOpacity = useRef(new Animated.Value(1)).current;
@@ -149,10 +152,17 @@ export function SolidViewport3D({
     z: { x: -100, y: -100, visible: false },
   });
   const lastLabelsRef = useRef(axisLabels);
+  const [projectedOverlay, setProjectedOverlay] = useState<{
+    ticks: Array<{ label: string; x: number; y: number; axis: 'x' | 'y' | 'z' }>;
+    pins: Array<{ id: string; label: string; x: number; y: number; color: string }>;
+  }>({ ticks: [], pins: [] });
+  const lastOverlaySigRef = useRef('');
 
   const renderPropsRef = useRef({
     baseTarget,
     showWireframe,
+    showNumbers,
+    keyMarkers,
     clipAtSlice,
     sliceData,
     bounds: effectiveBounds,
@@ -160,6 +170,8 @@ export function SolidViewport3D({
   renderPropsRef.current = {
     baseTarget,
     showWireframe,
+    showNumbers,
+    keyMarkers,
     clipAtSlice,
     sliceData,
     bounds: effectiveBounds,
@@ -235,6 +247,62 @@ export function SolidViewport3D({
       const next = { x: nextX, y: nextY, z: nextZ };
       lastLabelsRef.current = next;
       setAxisLabels(next);
+    }
+
+    const { showNumbers: showNum, keyMarkers: markers } = renderPropsRef.current;
+    if (!showNum) {
+      if (lastOverlaySigRef.current !== 'off') {
+        lastOverlaySigRef.current = 'off';
+        setProjectedOverlay({ ticks: [], pins: [] });
+      }
+      return;
+    }
+
+    const maxSpan = Math.max(b.maxX - b.minX, b.maxY - b.minY, b.maxZ - b.minZ);
+    const tStep = maxSpan > 9 ? 2 : 1;
+    const tLen = Math.max(0.08, maxSpan * 0.022);
+    const xLen = Math.max(2.5, b.maxX + 0.8);
+    const yLen = Math.max(2.5, b.maxY + 0.8);
+    const zLen = Math.max(2.5, b.maxZ + 0.8);
+    const xMin = Math.min(0, b.minX - 0.3);
+    const yMin = Math.min(0, b.minY - 0.3);
+    const zMin = Math.min(0, b.minZ - 0.3);
+
+    const ticks: Array<{ label: string; x: number; y: number; axis: 'x' | 'y' | 'z' }> = [];
+    const tryPushTick = (label: string, pt: Vec3, axis: 'x' | 'y' | 'z') => {
+      if (ticks.length >= 24) return;
+      const p = projectToScreen(pt, mvp, width, h);
+      if (!p.visible) return;
+      if (p.x < 16 || p.x > width - 16 || p.y < 16 || p.y > h - 50) return;
+      if (ticks.some((t) => Math.abs(t.x - p.x) < 24 && Math.abs(t.y - p.y) < 16)) return;
+      ticks.push({ label, x: p.x, y: p.y, axis });
+    };
+
+    for (let x = Math.ceil(xMin / tStep) * tStep; x <= Math.floor(xLen); x += tStep) {
+      if (x !== 0) tryPushTick(String(x), [x, -tLen * 1.8, 0], 'x');
+    }
+    for (let y = Math.ceil(yMin / tStep) * tStep; y <= Math.floor(yLen); y += tStep) {
+      if (y !== 0) tryPushTick(String(y), [-tLen * 1.8, y, 0], 'y');
+    }
+    for (let z = Math.ceil(zMin / tStep) * tStep; z <= Math.floor(zLen); z += tStep) {
+      if (z !== 0) tryPushTick(String(z), [0, -tLen * 1.8, z], 'z');
+    }
+
+    const pins: Array<{ id: string; label: string; x: number; y: number; color: string }> = [];
+    for (const m of markers) {
+      const p = projectToScreen(m.pos, mvp, width, h);
+      if (!p.visible) continue;
+      if (p.x < 12 || p.x > width - 50 || p.y < 12 || p.y > h - 52) continue;
+      pins.push({ id: m.id, label: m.label, x: p.x, y: p.y, color: m.color });
+    }
+
+    const sig =
+      ticks.map((t) => `${t.axis}${t.label}:${Math.round(t.x)},${Math.round(t.y)}`).join('|') +
+      '::' +
+      pins.map((p) => `${p.id}:${p.label}:${Math.round(p.x)},${Math.round(p.y)}`).join('|');
+    if (sig !== lastOverlaySigRef.current) {
+      lastOverlaySigRef.current = sig;
+      setProjectedOverlay({ ticks, pins });
     }
   }, [getClipPlane]);
 
@@ -344,7 +412,7 @@ export function SolidViewport3D({
 
   useEffect(() => {
     scheduleRender();
-  }, [showWireframe, clipAtSlice, height, scheduleRender]);
+  }, [showWireframe, showNumbers, keyMarkers, clipAtSlice, height, scheduleRender]);
 
   const dragRef = useRef({
     active: false,
@@ -484,6 +552,41 @@ export function SolidViewport3D({
               <Text style={[styles.axisText, styles.axisZ]}>Z</Text>
             </View>
           )}
+          {showNumbers &&
+            projectedOverlay.ticks.map((t) => (
+              <View
+                key={`${t.axis}-${t.label}`}
+                pointerEvents="none"
+                style={[styles.tickPill, { left: t.x - 8, top: t.y - 7 }]}
+              >
+                <Text
+                  style={[
+                    styles.tickText,
+                    t.axis === 'x'
+                      ? styles.tickX
+                      : t.axis === 'y'
+                        ? styles.tickY
+                        : styles.tickZ,
+                  ]}
+                >
+                  {t.label}
+                </Text>
+              </View>
+            ))}
+          {showNumbers &&
+            projectedOverlay.pins.map((pin) => (
+              <View
+                key={pin.id}
+                pointerEvents="none"
+                style={[
+                  styles.pinPill,
+                  { left: pin.x + 6, top: pin.y - 11, borderColor: pin.color },
+                ]}
+              >
+                <View style={[styles.pinDot, { backgroundColor: pin.color }]} />
+                <Text style={styles.pinText}>{pin.label}</Text>
+              </View>
+            ))}
         </View>
       )}
 
@@ -495,6 +598,17 @@ export function SolidViewport3D({
       </View>
 
       <View style={styles.topRightRow}>
+        <TouchableOpacity
+          style={[
+            styles.glassIconBtn,
+            showNumbers && styles.glassIconBtnActive,
+          ]}
+          hitSlop={6}
+          onPress={() => setShowNumbers((v) => !v)}
+          accessibilityLabel={showNumbers ? 'Ocultar números 3D' : 'Mostrar números 3D'}
+        >
+          <Text style={[styles.numBtnText, showNumbers && styles.numBtnTextActive]}>123</Text>
+        </TouchableOpacity>
         <TouchableOpacity
           style={[
             styles.glassIconBtn,
@@ -641,6 +755,42 @@ const styles = StyleSheet.create({
   axisX: { color: '#F87171' },
   axisY: { color: '#34D399' },
   axisZ: { color: '#38BDF8' },
+  tickPill: {
+    position: 'absolute',
+    backgroundColor: 'rgba(8, 13, 26, 0.72)',
+    borderRadius: 4,
+    paddingHorizontal: 3,
+  },
+  tickText: {
+    fontSize: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  tickX: { color: '#FCA5A5' },
+  tickY: { color: '#6EE7B7' },
+  tickZ: { color: '#7DD3FC' },
+  pinPill: {
+    position: 'absolute',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.88)',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  pinDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  pinText: {
+    color: '#F8FAFC',
+    fontSize: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
   topLeftBadge: {
     position: 'absolute',
     top: 10,
@@ -672,17 +822,25 @@ const styles = StyleSheet.create({
     top: 8,
     right: 8,
     flexDirection: 'row',
-    gap: 6,
+    gap: 5,
   },
   glassIconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     backgroundColor: 'rgba(15, 23, 42, 0.84)',
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  numBtnText: {
+    color: COLORS.textSecondary,
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  numBtnTextActive: {
+    color: '#FFFFFF',
   },
   glassIconBtnActive: {
     backgroundColor: COLORS.primaryBg,

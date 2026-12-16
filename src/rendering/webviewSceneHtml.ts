@@ -25,6 +25,57 @@ export function buildWebViewSceneHtml(): string {
   #lbl-x { color: #F87171; }
   #lbl-y { color: #34D399; }
   #lbl-z { color: #38BDF8; }
+  #labels {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .tick {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 0 3px;
+    border-radius: 4px;
+    background: rgba(8, 13, 26, 0.68);
+    color: #94A3B8;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    will-change: transform;
+    display: none;
+  }
+  .tick-x { color: #FCA5A5; }
+  .tick-y { color: #6EE7B7; }
+  .tick-z { color: #7DD3FC; }
+  .kpin {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: none;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid #334155;
+    color: #F8FAFC;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    will-change: transform;
+  }
+  .kpin-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
   #fallback {
     position: absolute;
     inset: 0;
@@ -41,6 +92,7 @@ export function buildWebViewSceneHtml(): string {
 </head>
 <body>
 <canvas id="gl"></canvas>
+<div id="labels"></div>
 <div id="lbl-x" class="axis-pill">X</div>
 <div id="lbl-y" class="axis-pill">Y</div>
 <div id="lbl-z" class="axis-pill">Z</div>
@@ -49,6 +101,7 @@ export function buildWebViewSceneHtml(): string {
 (function () {
   var canvas = document.getElementById('gl');
   var fallbackEl = document.getElementById('fallback');
+  var labelsLayer = document.getElementById('labels');
   var lblX = document.getElementById('lbl-x');
   var lblY = document.getElementById('lbl-y');
   var lblZ = document.getElementById('lbl-z');
@@ -303,9 +356,15 @@ export function buildWebViewSceneHtml(): string {
     interactionMode: 'orbit',
     bounds: { minX: -2.4, maxX: 2.4, minY: -2.4, maxY: 2.4, minZ: 0, maxZ: 4.4 },
     showWireframe: true,
+    showNumbers: true,
     clipEnabled: false,
     clipPlane: [0, 0, 1, 0]
   };
+
+  var tickData = [];
+  var tickEls = [];
+  var markerData = [];
+  var markerEls = [];
 
   var solidBuf = null;
   var creaseBuf = null;
@@ -461,16 +520,124 @@ export function buildWebViewSceneHtml(): string {
     updateLabel(lblX, projectToScreen([Math.max(2.5, b.maxX + 0.7), 0, 0], mvp, sz.cssW, sz.cssH));
     updateLabel(lblY, projectToScreen([0, Math.max(2.5, b.maxY + 0.7), 0], mvp, sz.cssW, sz.cssH));
     updateLabel(lblZ, projectToScreen([0, 0, Math.max(2.5, b.maxZ + 0.7)], mvp, sz.cssW, sz.cssH));
+
+    var placed = [];
+    for (var ti = 0; ti < tickEls.length; ti++) {
+      var tel = tickEls[ti];
+      if (!state.showNumbers || ti >= tickData.length) {
+        tel.style.display = 'none';
+        continue;
+      }
+      var tp = projectToScreen(tickData[ti].pos, mvp, sz.cssW, sz.cssH);
+      if (!tp) {
+        tel.style.display = 'none';
+        continue;
+      }
+      var tooClose = false;
+      for (var pi = 0; pi < placed.length; pi++) {
+        if (Math.abs(placed[pi][0] - tp[0]) < 24 && Math.abs(placed[pi][1] - tp[1]) < 16) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) {
+        tel.style.display = 'none';
+        continue;
+      }
+      placed.push(tp);
+      tel.style.display = 'block';
+      tel.style.transform = 'translate3d(' + (tp[0] - 8).toFixed(1) + 'px,' + (tp[1] - 7).toFixed(1) + 'px,0)';
+    }
+
+    for (var mi = 0; mi < markerEls.length; mi++) {
+      var mel = markerEls[mi];
+      if (!state.showNumbers || mi >= markerData.length) {
+        mel.style.display = 'none';
+        continue;
+      }
+      var mp = projectToScreen(markerData[mi].pos, mvp, sz.cssW, sz.cssH);
+      if (!mp) {
+        mel.style.display = 'none';
+        continue;
+      }
+      mel.style.display = 'flex';
+      mel.style.transform = 'translate3d(' + (mp[0] + 6).toFixed(1) + 'px,' + (mp[1] - 11).toFixed(1) + 'px,0)';
+    }
+  }
+
+  function syncTickPool() {
+    while (tickEls.length < tickData.length) {
+      var d = document.createElement('div');
+      d.className = 'tick';
+      labelsLayer.appendChild(d);
+      tickEls.push(d);
+    }
+    for (var i = 0; i < tickEls.length; i++) {
+      if (i < tickData.length) {
+        tickEls[i].textContent = tickData[i].label;
+        tickEls[i].className = 'tick ' + tickData[i].cls;
+      } else {
+        tickEls[i].style.display = 'none';
+      }
+    }
+  }
+
+  function syncMarkerPool(list) {
+    markerData = Array.isArray(list) ? list : [];
+    while (markerEls.length < markerData.length) {
+      var wrap = document.createElement('div');
+      wrap.className = 'kpin';
+      var dot = document.createElement('span');
+      dot.className = 'kpin-dot';
+      var txt = document.createElement('span');
+      wrap.appendChild(dot);
+      wrap.appendChild(txt);
+      labelsLayer.appendChild(wrap);
+      markerEls.push(wrap);
+    }
+    for (var i = 0; i < markerEls.length; i++) {
+      if (i < markerData.length) {
+        var el = markerEls[i];
+        var col = markerData[i].color || '#38BDF8';
+        el.style.borderColor = col;
+        el.firstChild.style.backgroundColor = col;
+        el.lastChild.textContent = markerData[i].label;
+      } else {
+        markerEls[i].style.display = 'none';
+      }
+    }
   }
 
   function buildGuides(b, wfB64) {
     deleteLines(axesBuf); deleteLines(gridBuf); deleteLines(wfBuf);
     var xLen = Math.max(2.5, b.maxX + 0.8), yLen = Math.max(2.5, b.maxY + 0.8), zLen = Math.max(2.5, b.maxZ + 0.8);
     var xMin = Math.min(0, b.minX - 0.3), yMin = Math.min(0, b.minY - 0.3), zMin = Math.min(0, b.minZ - 0.3);
-    axesBuf = uploadLines(
-      new Float32Array([xMin, 0, 0, xLen, 0, 0, 0, yMin, 0, 0, yLen, 0, 0, 0, zMin, 0, 0, zLen]),
-      new Float32Array([0.96, 0.38, 0.38, 0.96, 0.38, 0.38, 0.22, 0.86, 0.56, 0.22, 0.86, 0.56, 0.24, 0.68, 0.98, 0.24, 0.68, 0.98])
-    );
+    var axPos = [xMin, 0, 0, xLen, 0, 0, 0, yMin, 0, 0, yLen, 0, 0, 0, zMin, 0, 0, zLen];
+    var axCol = [0.96, 0.38, 0.38, 0.96, 0.38, 0.38, 0.22, 0.86, 0.56, 0.22, 0.86, 0.56, 0.24, 0.68, 0.98, 0.24, 0.68, 0.98];
+    var maxSpan = Math.max(b.maxX - b.minX, b.maxY - b.minY, b.maxZ - b.minZ);
+    var tStep = maxSpan > 9 ? 2 : 1;
+    var tLen = Math.max(0.08, maxSpan * 0.022);
+    tickData = [];
+    for (var tx = Math.ceil(xMin / tStep) * tStep; tx <= Math.floor(xLen); tx += tStep) {
+      if (tx === 0) continue;
+      axPos.push(tx, -tLen, 0, tx, tLen, 0);
+      axCol.push(0.96, 0.38, 0.38, 0.96, 0.38, 0.38);
+      if (tickData.length < 28) tickData.push({ label: String(tx), pos: [tx, -tLen * 1.8, 0], cls: 'tick-x' });
+    }
+    for (var ty = Math.ceil(yMin / tStep) * tStep; ty <= Math.floor(yLen); ty += tStep) {
+      if (ty === 0) continue;
+      axPos.push(-tLen, ty, 0, tLen, ty, 0);
+      axCol.push(0.22, 0.86, 0.56, 0.22, 0.86, 0.56);
+      if (tickData.length < 28) tickData.push({ label: String(ty), pos: [-tLen * 1.8, ty, 0], cls: 'tick-y' });
+    }
+    for (var tz = Math.ceil(zMin / tStep) * tStep; tz <= Math.floor(zLen); tz += tStep) {
+      if (tz === 0) continue;
+      axPos.push(-tLen, 0, tz, tLen, 0, tz);
+      axCol.push(0.24, 0.68, 0.98, 0.24, 0.68, 0.98);
+      if (tickData.length < 28) tickData.push({ label: String(tz), pos: [0, -tLen * 1.8, tz], cls: 'tick-z' });
+    }
+    syncTickPool();
+    axesBuf = uploadLines(new Float32Array(axPos), new Float32Array(axCol));
     var gPos = [], gCol = [];
     for (var x = Math.floor(b.minX); x <= Math.ceil(b.maxX); x++) {
       gPos.push(x, b.minY, b.minZ, x, b.maxY, b.minZ);
@@ -684,11 +851,13 @@ export function buildWebViewSceneHtml(): string {
         }
       }
 
+      syncMarkerPool(p.keyMarkers);
       buildGuides(p.bounds, p.wireframe);
       scheduleDraw();
     },
     setVisuals: function (v) {
       state.showWireframe = !!v.showWireframe;
+      state.showNumbers = v.showNumbers !== false;
       state.clipEnabled = !!v.clipEnabled;
       state.clipPlane = v.clipPlane || [0, 0, 1, 0];
       scheduleDraw();

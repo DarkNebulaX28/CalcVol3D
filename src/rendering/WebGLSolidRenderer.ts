@@ -373,17 +373,53 @@ export class WebGLSolidRenderer {
     const yMin = Math.min(0, bounds.minY - 0.3);
     const zMin = Math.min(0, bounds.minZ - 0.3);
 
-    const axesPos = new Float32Array([
+    const axesPosArr: number[] = [
       xMin, 0, 0, xLen, 0, 0,
       0, yMin, 0, 0, yLen, 0,
       0, 0, zMin, 0, 0, zLen,
-    ]);
-    const axesCol = new Float32Array([
+    ];
+    const axesColArr: number[] = [
       0.96, 0.38, 0.38, 0.96, 0.38, 0.38,
       0.22, 0.86, 0.56, 0.22, 0.86, 0.56,
       0.24, 0.68, 0.98, 0.24, 0.68, 0.98,
-    ]);
-    this.axesBuf = this.uploadLines(axesPos, axesCol);
+    ];
+
+    const maxSpan = Math.max(
+      bounds.maxX - bounds.minX,
+      bounds.maxY - bounds.minY,
+      bounds.maxZ - bounds.minZ
+    );
+    const tickStep = maxSpan > 9 ? 2 : 1;
+    const tickLen = Math.max(0.08, maxSpan * 0.022);
+    const pushTick = (
+      x0: number,
+      y0: number,
+      z0: number,
+      x1: number,
+      y1: number,
+      z1: number,
+      r: number,
+      g: number,
+      b: number
+    ) => {
+      axesPosArr.push(x0, y0, z0, x1, y1, z1);
+      axesColArr.push(r, g, b, r, g, b);
+    };
+
+    for (let x = Math.ceil(xMin / tickStep) * tickStep; x <= Math.floor(xLen); x += tickStep) {
+      if (x === 0) continue;
+      pushTick(x, -tickLen, 0, x, tickLen, 0, 0.96, 0.38, 0.38);
+    }
+    for (let y = Math.ceil(yMin / tickStep) * tickStep; y <= Math.floor(yLen); y += tickStep) {
+      if (y === 0) continue;
+      pushTick(-tickLen, y, 0, tickLen, y, 0, 0.22, 0.86, 0.56);
+    }
+    for (let z = Math.ceil(zMin / tickStep) * tickStep; z <= Math.floor(zLen); z += tickStep) {
+      if (z === 0) continue;
+      pushTick(-tickLen, 0, z, tickLen, 0, z, 0.24, 0.68, 0.98);
+    }
+
+    this.axesBuf = this.uploadLines(new Float32Array(axesPosArr), new Float32Array(axesColArr));
 
     const gridPos: number[] = [];
     const gridCol: number[] = [];

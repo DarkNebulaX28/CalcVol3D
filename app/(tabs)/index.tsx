@@ -13,12 +13,14 @@ import { GeoGebraAlgebraList } from '../../src/components/GeoGebraAlgebraList';
 import { GeoGebraMathKeyboard } from '../../src/components/GeoGebraMathKeyboard';
 import { PrecisionSlider } from '../../src/components/PrecisionSlider';
 import { Projection2DCard } from '../../src/components/Projection2DCard';
+import { SolidMetricsCard } from '../../src/components/SolidMetricsCard';
 import { SolidViewport3D } from '../../src/components/SolidViewport3D';
 import { StepByStepGuide } from '../../src/components/StepByStepGuide';
 import { TactilePressable } from '../../src/components/TactilePressable';
 import { detectClosedFormHint } from '../../src/domains/IntegralCalculus';
 import { insertAtCursor, smartBackspace } from '../../src/domains/MathParser';
 import {
+  computeSolidKeyMetrics,
   generateSolidVolumeSteps,
   ProjectionPlane,
   SliceAxis,
@@ -198,6 +200,19 @@ export default function SolidStudioScreen() {
     }
   };
 
+  const volumeHint = useMemo(
+    () =>
+      solidModel.volumeEstimate > 0
+        ? detectClosedFormHint(solidModel.volumeEstimate)
+        : null,
+    [solidModel.volumeEstimate]
+  );
+
+  const solidMetrics = useMemo(
+    () => computeSolidKeyMetrics(solidModel),
+    [solidModel]
+  );
+
   const volumeSteps = useMemo(
     () =>
       generateSolidVolumeSteps({
@@ -211,12 +226,9 @@ export default function SolidStudioScreen() {
         sliceData,
         activeSource,
         integralSpec,
-        volumeHint:
-          solidModel.volumeEstimate > 0
-            ? detectClosedFormHint(solidModel.volumeEstimate)
-            : null,
+        volumeHint,
       }),
-    [parsedEquations, firstOctant, solidModel, sliceData, activeSource, integralSpec]
+    [parsedEquations, firstOctant, solidModel, sliceData, activeSource, integralSpec, volumeHint]
   );
 
   const handleVolumeStepAction = (actionId: string) => {
@@ -313,6 +325,7 @@ export default function SolidStudioScreen() {
 
         <SolidViewport3D
           solidModel={solidModel}
+          keyMarkers={solidMetrics.keyMarkers}
           showXY={viewOptions.showXY}
           showXZ={viewOptions.showXZ}
           showYZ={viewOptions.showYZ}
@@ -605,13 +618,16 @@ export default function SolidStudioScreen() {
         )}
 
         {studioTab === 'steps' && (
-          <StepByStepGuide
-            title="Cómo se construye y calcula este volumen"
-            steps={volumeSteps}
-            defaultExpanded={true}
-            defaultMode="guided"
-            onStepAction={handleVolumeStepAction}
-          />
+          <View>
+            <SolidMetricsCard metrics={solidMetrics} volumeHint={volumeHint} />
+            <StepByStepGuide
+              title="Cómo se construye y calcula este volumen"
+              steps={volumeSteps}
+              defaultExpanded={true}
+              defaultMode="guided"
+              onStepAction={handleVolumeStepAction}
+            />
+          </View>
         )}
 
         {studioTab === 'settings' && (

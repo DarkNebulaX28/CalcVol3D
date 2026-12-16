@@ -30,7 +30,10 @@ import {
   insertAtCursor,
   smartBackspace,
 } from '../../src/domains/MathParser';
-import { buildSolidFromIntegralSpec } from '../../src/domains/SolidGeometry';
+import {
+  buildSolidFromIntegralSpec,
+  computeSolidKeyMetrics,
+} from '../../src/domains/SolidGeometry';
 import { useDebouncedValue } from '../../src/state/useDebouncedValue';
 import { useWorkspace } from '../../src/state/WorkspaceContext';
 import { COLORS, MATH_FONT, RADII } from '../../src/theme/tokens';
@@ -106,6 +109,11 @@ export default function IntegralsScreen() {
       return null;
     }
   }, [previewDebounce.value, showPreview3D]);
+
+  const previewMetrics = useMemo(
+    () => (previewSolid && !previewSolid.isEmpty ? computeSolidKeyMetrics(previewSolid) : null),
+    [previewSolid]
+  );
 
   const flushAll = () => {
     evalDebounce.flush();
@@ -492,6 +500,7 @@ export default function IntegralsScreen() {
           <View style={{ marginBottom: 12 }}>
             <SolidViewport3D
               solidModel={previewSolid}
+              keyMarkers={previewMetrics?.keyMarkers}
               height={215}
               subtitle="Sólido desde tus límites"
               isUpdating={previewDebounce.isPending}
@@ -500,6 +509,25 @@ export default function IntegralsScreen() {
                 if (interacting) setKeyboardVisible(false);
               }}
             />
+            {previewMetrics && (
+              <View style={styles.previewStatsRow}>
+                <Text style={styles.previewStatText}>
+                  X: [{Number(previewMetrics.actualBounds.minX.toFixed(2))},{' '}
+                  {Number(previewMetrics.actualBounds.maxX.toFixed(2))}]
+                </Text>
+                <Text style={styles.previewStatText}>
+                  Y: [{Number(previewMetrics.actualBounds.minY.toFixed(2))},{' '}
+                  {Number(previewMetrics.actualBounds.maxY.toFixed(2))}]
+                </Text>
+                <Text style={styles.previewStatText}>
+                  Z: [{Number(previewMetrics.actualBounds.minZ.toFixed(2))},{' '}
+                  {Number(previewMetrics.actualBounds.maxZ.toFixed(2))}]
+                </Text>
+                <Text style={[styles.previewStatText, { color: COLORS.success }]}>
+                  rₘₐₓ ≈ {Number(previewMetrics.maxRadiusXY.toFixed(2))}
+                </Text>
+              </View>
+            )}
           </View>
         )}
 
@@ -526,6 +554,7 @@ export default function IntegralsScreen() {
             <View style={styles.splitViewportWrap}>
               <SolidViewport3D
                 solidModel={previewSolid}
+                keyMarkers={previewMetrics?.keyMarkers}
                 fillContainer={true}
                 subtitle="Sólido desde tus límites"
                 isUpdating={previewDebounce.isPending}
@@ -590,6 +619,25 @@ const styles = StyleSheet.create({
   },
   stackedPane: {
     flex: 1,
+  },
+  previewStatsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 6,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  previewStatText: {
+    color: COLORS.textSecondary,
+    fontSize: 11,
+    fontWeight: '700',
+    fontFamily: MATH_FONT,
+    fontVariant: ['tabular-nums'],
   },
   rightSplitPane: {
     flex: 1,

@@ -5,6 +5,7 @@ import {
   buildSolidFromConstraints,
   buildSolidFromIntegralSpec,
   computeSlice,
+  computeSolidKeyMetrics,
   generateSolidVolumeSteps,
 } from '../src/domains/SolidGeometry';
 
@@ -239,5 +240,49 @@ describe('SolidGeometry', () => {
     });
     expect(emptySteps).toHaveLength(2);
     expect(emptySteps[0].title).toContain('vacía');
+  });
+
+  it('preserves exact cone apex (no truncated tip) for cone + sphere of radius 1', () => {
+    const sphere = parseConstraint('x^2 + y^2 + z^2 <= 1', { id: 'sph', color: '#38BDF8' });
+    const cone = parseConstraint('z >= sqrt(x^2 + y^2)', { id: 'cone', color: '#34D399' });
+    const bigBox = { minX: -2.4, maxX: 2.4, minY: -2.4, maxY: 2.4, minZ: 0, maxZ: 4.4 };
+
+    const modelCart = buildSolidFromConstraints([sphere, cone], {
+      bounds: bigBox,
+      resolution: 32,
+    });
+    expect(modelCart.isEmpty).toBe(false);
+    const metricsCart = computeSolidKeyMetrics(modelCart);
+    expect(metricsCart.actualBounds.minZ).toBeLessThanOrEqual(0.01);
+    expect(metricsCart.actualBounds.maxZ).toBeGreaterThan(0.96);
+    expect(Math.abs(metricsCart.maxRadiusXY - Math.SQRT1_2)).toBeLessThan(0.05);
+
+    const sph = parseConstraint('rho <= 1', { id: 's-rho', color: '#38BDF8' });
+    const phiCone = parseConstraint('phi <= pi/4', { id: 's-phi', color: '#34D399' });
+    const modelSph = buildSolidFromConstraints([sph, phiCone], {
+      bounds: bigBox,
+      resolution: 32,
+    });
+    expect(modelSph.isEmpty).toBe(false);
+    const metricsSph = computeSolidKeyMetrics(modelSph);
+    expect(metricsSph.actualBounds.minZ).toBeLessThanOrEqual(0.01);
+    expect(metricsSph.actualBounds.maxZ).toBeGreaterThan(0.96);
+  });
+
+  it('computes accurate SolidKeyMetrics and 3D keyMarkers for truncated paraboloid', () => {
+    const roof = parseConstraint('z <= 4 - x^2 - y^2', { id: 'roof', color: '#38BDF8' });
+    const floor = parseConstraint('z >= 0', { id: 'floor', color: '#34D399' });
+    const model = buildSolidFromConstraints([roof, floor], {
+      bounds: { minX: -2.4, maxX: 2.4, minY: -2.4, maxY: 2.4, minZ: 0, maxZ: 4.4 },
+      resolution: 28,
+    });
+
+    const m = computeSolidKeyMetrics(model);
+    expect(m.isEmpty).toBe(false);
+    expect(m.actualBounds.minZ).toBeCloseTo(0, 1);
+    expect(m.actualBounds.maxZ).toBeGreaterThan(3.85);
+    expect(m.maxRadiusXY).toBeCloseTo(2, 1);
+    expect(m.surfaceArea).toBeGreaterThan(20);
+    expect(m.keyMarkers.length).toBeGreaterThanOrEqual(2);
   });
 });

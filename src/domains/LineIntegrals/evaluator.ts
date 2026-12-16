@@ -1,6 +1,7 @@
 import { detectClosedFormHint, integrate1D, IntegralStep } from '../IntegralCalculus';
 import { formatMathPretty, MathParseError, parseExpression } from '../MathParser';
-import { LineIntegralResult, LineIntegralSpec } from './types';
+import { BoundingBox3D, KeyMarker3D } from '../SolidGeometry';
+import { LineCurveMetrics, LineIntegralResult, LineIntegralSpec } from './types';
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -185,6 +186,79 @@ export function evaluateLineIntegral(spec: LineIntegralSpec): LineIntegralResult
 
     const hint = value === 0 ? '= 0' : detectClosedFormHint(value) ?? undefined;
 
+    // Sample 32 points along [a, b] to compute exact curve bounds, speed range, and 3D key markers
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    let minSpeed = Infinity;
+    let maxSpeed = 0;
+    let maxZPt: [number, number, number] = [xa, ya, za];
+
+    const sampleN = 32;
+    for (let i = 0; i <= sampleN; i++) {
+      const tVal = a + ((b - a) * i) / sampleN;
+      const [sx, sy, sz] = evalCurve(tVal);
+      if (Number.isFinite(sx) && Number.isFinite(sy) && Number.isFinite(sz)) {
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+        if (sz < minZ) minZ = sz;
+        if (sz > maxZ) {
+          maxZ = sz;
+          maxZPt = [sx, sy, sz];
+        }
+      }
+      const [sdx, sdy, sdz] = evalDerivative(tVal);
+      const spd = Math.hypot(sdx, sdy, sdz);
+      if (Number.isFinite(spd)) {
+        if (spd < minSpeed) minSpeed = spd;
+        if (spd > maxSpeed) maxSpeed = spd;
+      }
+    }
+
+    const actualBounds: BoundingBox3D = Number.isFinite(minX)
+      ? { minX, maxX, minY, maxY, minZ, maxZ }
+      : { minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0 };
+
+    const keyMarkers: KeyMarker3D[] = [
+      {
+        id: 'start',
+        label: `r(a) (${formatNum(xa)}, ${formatNum(ya)}, ${formatNum(za)})`,
+        pos: [xa, ya, za],
+        color: '#34D399',
+      },
+    ];
+    if (!isClosedCurve) {
+      keyMarkers.push({
+        id: 'end',
+        label: `r(b) (${formatNum(xb)}, ${formatNum(yb)}, ${formatNum(zb)})`,
+        pos: [xb, yb, zb],
+        color: '#F472B6',
+      });
+    }
+    if (actualBounds.maxZ - actualBounds.minZ > 0.15 && Math.hypot(maxZPt[0] - xa, maxZPt[1] - ya, maxZPt[2] - za) > 0.25) {
+      keyMarkers.push({
+        id: 'zmax',
+        label: `zₘₐₓ = ${formatNum(actualBounds.maxZ)}`,
+        pos: maxZPt,
+        color: '#38BDF8',
+      });
+    }
+
+    const metrics: LineCurveMetrics = {
+      startPoint: [xa, ya, za],
+      endPoint: [xb, yb, zb],
+      midPoint: [xm, ym, zm],
+      minSpeed: Number.isFinite(minSpeed) ? minSpeed : 0,
+      maxSpeed,
+      actualBounds,
+      keyMarkers,
+    };
+
     const xPretty = formatMathPretty(spec.curve.xExpr || '0');
     const yPretty = formatMathPretty(spec.curve.yExpr || '0');
     const zPretty = formatMathPretty(spec.curve.zExpr || '0');
@@ -266,6 +340,7 @@ export function evaluateLineIntegral(spec: LineIntegralSpec): LineIntegralResult
       steps,
       warnings,
       isValid: true,
+      metrics,
     };
   } catch (err) {
     if (err instanceof MathParseError) {

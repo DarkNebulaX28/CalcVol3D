@@ -307,6 +307,7 @@ export default function LineIntegralsScreen() {
         <View style={[styles.leftSplitPane, isTablet && { flex: 1.18 }]}>
           <SolidViewport3D
             lineOverlay={lineOverlay}
+            keyMarkers={result.metrics?.keyMarkers}
             fillContainer={true}
             subtitle={viewportSubtitle}
             isUpdating={lineDebounce.isPending}
@@ -329,6 +330,7 @@ export default function LineIntegralsScreen() {
             <>
               <SolidViewport3D
                 lineOverlay={lineOverlay}
+                keyMarkers={result.metrics?.keyMarkers}
                 height={viewportExpanded ? 360 : 240}
                 subtitle={viewportSubtitle}
                 isUpdating={lineDebounce.isPending}
@@ -411,6 +413,52 @@ export default function LineIntegralsScreen() {
 
         {/* Live Result Card */}
         {!isSplitView && resultNode}
+
+        {/* Key Numbers of Curve */}
+        {result.isValid && result.metrics && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Números clave de la curva C</Text>
+            <View style={styles.curveMetricsGrid}>
+              <View style={styles.curveMetricItem}>
+                <Text style={styles.curveMetricLabel}>Inicio r(a)</Text>
+                <Text style={[styles.curveMetricVal, { color: COLORS.success }]}>
+                  ({Number(result.metrics.startPoint[0].toFixed(2))},{' '}
+                  {Number(result.metrics.startPoint[1].toFixed(2))},{' '}
+                  {Number(result.metrics.startPoint[2].toFixed(2))})
+                </Text>
+              </View>
+              <View style={styles.curveMetricItem}>
+                <Text style={styles.curveMetricLabel}>Fin r(b)</Text>
+                <Text style={[styles.curveMetricVal, { color: COLORS.pink }]}>
+                  ({Number(result.metrics.endPoint[0].toFixed(2))},{' '}
+                  {Number(result.metrics.endPoint[1].toFixed(2))},{' '}
+                  {Number(result.metrics.endPoint[2].toFixed(2))})
+                </Text>
+              </View>
+              <View style={styles.curveMetricItem}>
+                <Text style={styles.curveMetricLabel}>Longitud L</Text>
+                <Text style={styles.curveMetricVal}>
+                  {Number(result.arcLength.toFixed(4))} u
+                </Text>
+              </View>
+              <View style={styles.curveMetricItem}>
+                <Text style={styles.curveMetricLabel}>Rapidez ‖r&apos;‖</Text>
+                <Text style={styles.curveMetricVal}>
+                  [{Number(result.metrics.minSpeed.toFixed(2))},{' '}
+                  {Number(result.metrics.maxSpeed.toFixed(2))}]
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.curveBoundsText}>
+              Rangos: X [{Number(result.metrics.actualBounds.minX.toFixed(2))},{' '}
+              {Number(result.metrics.actualBounds.maxX.toFixed(2))}] · Y [
+              {Number(result.metrics.actualBounds.minY.toFixed(2))},{' '}
+              {Number(result.metrics.actualBounds.maxY.toFixed(2))}] · Z [
+              {Number(result.metrics.actualBounds.minZ.toFixed(2))},{' '}
+              {Number(result.metrics.actualBounds.maxZ.toFixed(2))}]
+            </Text>
+          </View>
+        )}
 
         {/* Curve Parameterization Card */}
         <View style={styles.card}>
@@ -820,5 +868,38 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 14,
     fontFamily: MATH_FONT,
+  },
+  curveMetricsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  curveMetricItem: {
+    flex: 1,
+    minWidth: '45%',
+    backgroundColor: COLORS.surfaceInset,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 8,
+    gap: 2,
+  },
+  curveMetricLabel: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  curveMetricVal: {
+    color: COLORS.text,
+    fontSize: 12.5,
+    fontWeight: '700',
+    fontFamily: MATH_FONT,
+    fontVariant: ['tabular-nums'],
+  },
+  curveBoundsText: {
+    color: COLORS.textSecondary,
+    fontSize: 11.5,
+    fontFamily: MATH_FONT,
+    fontVariant: ['tabular-nums'],
   },
 });

@@ -13,6 +13,7 @@ import type { LineCurveOverlay3D } from '../domains/LineIntegrals';
 import {
   BoundingBox3D,
   EMPTY_MESH,
+  KeyMarker3D,
   Projection2DData,
   SliceAxis,
   SliceData,
@@ -28,6 +29,8 @@ import { COLORS, RADII } from '../theme/tokens';
 export interface SolidViewport3DProps {
   solidModel?: SolidModel | null;
   lineOverlay?: LineCurveOverlay3D | null;
+  keyMarkers?: KeyMarker3D[];
+  defaultShowNumbers?: boolean;
   showXY?: boolean;
   showXZ?: boolean;
   showYZ?: boolean;
@@ -95,6 +98,8 @@ const DEFAULT_VIEWPORT_BOUNDS: BoundingBox3D = {
 export function SolidViewport3D({
   solidModel = null,
   lineOverlay = null,
+  keyMarkers = [],
+  defaultShowNumbers = true,
   showXY = false,
   showXZ = false,
   showYZ = false,
@@ -113,6 +118,7 @@ export function SolidViewport3D({
   const readyRef = useRef(false);
   const [activePreset, setActivePreset] = useState<CameraPreset>('iso');
   const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
+  const [showNumbers, setShowNumbers] = useState(defaultShowNumbers);
   const [renderError, setRenderError] = useState<string | null>(null);
 
   const sceneHtml = useMemo(() => buildWebViewSceneHtml(), []);
@@ -182,6 +188,7 @@ export function SolidViewport3D({
       projLines,
       slice: sliceData ? encodeMesh(sliceData.mesh3D) : null,
       sliceLines: sliceData ? float32ToBase64(sliceData.contourLines3D) : null,
+      keyMarkers,
       lineOverlay:
         lineOverlay && !lineOverlay.isEmpty
           ? {
@@ -196,7 +203,7 @@ export function SolidViewport3D({
             }
           : null,
     };
-  }, [effectiveBounds, solidModel, lineOverlay, showXY, showXZ, showYZ, sliceData]);
+  }, [effectiveBounds, solidModel, lineOverlay, keyMarkers, showXY, showXZ, showYZ, sliceData]);
 
   const buildVisualsPayload = useCallback(() => {
     let clipEnabled = false;
@@ -208,8 +215,8 @@ export function SolidViewport3D({
       else if (axis === 'Y') clipPlane = [0, 1, 0, sliceData.value];
       else clipPlane = [1, 0, 0, sliceData.value];
     }
-    return { showWireframe, clipEnabled, clipPlane };
-  }, [clipAtSlice, showWireframe, sliceData]);
+    return { showWireframe, showNumbers, clipEnabled, clipPlane };
+  }, [clipAtSlice, showWireframe, showNumbers, sliceData]);
 
   const pushScene = useCallback(() => {
     if (!readyRef.current || !webviewRef.current) return;
@@ -333,8 +340,19 @@ export function SolidViewport3D({
         </Text>
       </View>
 
-      {/* Top-right clean glass buttons (40x40): Mover, Centrar, Expandir */}
+      {/* Top-right clean glass buttons (36x36): 123, Mover, Centrar, Expandir */}
       <View style={styles.topRightRow}>
+        <TouchableOpacity
+          style={[
+            styles.glassIconBtn,
+            showNumbers && styles.glassIconBtnActive,
+          ]}
+          hitSlop={6}
+          onPress={() => setShowNumbers((v) => !v)}
+          accessibilityLabel={showNumbers ? 'Ocultar números 3D' : 'Mostrar números 3D'}
+        >
+          <Text style={[styles.numBtnText, showNumbers && styles.numBtnTextActive]}>123</Text>
+        </TouchableOpacity>
         <TouchableOpacity
           style={[
             styles.glassIconBtn,
@@ -492,17 +510,25 @@ const styles = StyleSheet.create({
     top: 8,
     right: 8,
     flexDirection: 'row',
-    gap: 6,
+    gap: 5,
   },
   glassIconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     backgroundColor: 'rgba(15, 23, 42, 0.84)',
     borderWidth: 1,
     borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  numBtnText: {
+    color: COLORS.textSecondary,
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  numBtnTextActive: {
+    color: '#FFFFFF',
   },
   glassIconBtnActive: {
     backgroundColor: COLORS.primaryBg,

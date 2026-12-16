@@ -1,5 +1,5 @@
 import { IntegralStep } from '../IntegralCalculus';
-import { BoundingBox3D, TriangleMesh } from '../SolidGeometry';
+import { BoundingBox3D, KeyMarker3D, TriangleMesh } from '../SolidGeometry';
 
 export type LineIntegralMode = 'scalar' | 'vector';
 
@@ -24,6 +24,16 @@ export interface LineIntegralSpec {
   vectorField: VectorFieldSpec;
 }
 
+export interface LineCurveMetrics {
+  startPoint: [number, number, number];
+  endPoint: [number, number, number];
+  midPoint: [number, number, number];
+  minSpeed: number;
+  maxSpeed: number;
+  actualBounds: BoundingBox3D;
+  keyMarkers: KeyMarker3D[];
+}
+
 export interface LineIntegralResult {
   value: number;
   arcLength: number;
@@ -33,6 +43,7 @@ export interface LineIntegralResult {
   warnings: string[];
   isValid: boolean;
   error?: string;
+  metrics?: LineCurveMetrics;
 }
 
 export interface LineCurveOverlay3D {

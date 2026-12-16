@@ -35,6 +35,8 @@ describe('Rendering codec & WebView scene', () => {
     expect(html).toContain('setInteractionMode');
     expect(html).toContain('creases');
     expect(html).toContain('lineOverlay');
+    expect(html).toContain('showNumbers');
+    expect(html).toContain('keyMarkers');
     expect(html).not.toContain('http://');
     expect(html).not.toContain('https://');
 
