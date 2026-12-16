@@ -60,8 +60,8 @@ export default function TabLayout() {
       <Tabs.Screen
         name="line"
         options={{
-          title: 'Línea',
-          headerTitle: 'Integrales de Línea',
+          title: 'Vectorial',
+          headerTitle: 'Línea y Superficie',
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'analytics' : 'analytics-outline'}

@@ -20,6 +20,8 @@ import { SolidViewport3D } from '../../src/components/SolidViewport3D';
 import { StepByStepGuide } from '../../src/components/StepByStepGuide';
 import { SurfaceCard } from '../../src/components/SurfaceCard';
 import { TactilePressable } from '../../src/components/TactilePressable';
+import { useAppUpdates } from '../../src/components/UpdateBannerModal';
+import { BRAND } from '../../src/config/brand';
 import { detectClosedFormHint } from '../../src/domains/IntegralCalculus';
 import { insertAtCursor, smartBackspace } from '../../src/domains/MathParser';
 import {
@@ -51,6 +53,7 @@ const MESH_QUALITIES: Array<{ key: MeshQuality; label: string }> = [
 export default function SolidStudioScreen() {
   const router = useRouter();
   const perfProfile = useMemo(() => getDevicePerformanceProfile(), []);
+  const { isChecking, lastResult, checkManually, openUpdateModal } = useAppUpdates();
   const {
     equations,
     parsedEquations,
@@ -590,6 +593,7 @@ export default function SolidStudioScreen() {
           )}
 
           {studioTab === 'settings' && (
+            <>
             <SurfaceCard
               kicker="Motor gráfico"
               title="Calidad y dominio 3D"
@@ -668,6 +672,50 @@ export default function SolidStudioScreen() {
                 />
               </View>
             </SurfaceCard>
+
+            <SurfaceCard
+              kicker="GitHub Releases"
+              title="Actualizaciones de la app"
+              style={{ marginTop: SPACING.md }}
+            >
+              <Text style={styles.switchSub}>
+                Versión instalada: {BRAND.name} v{BRAND.version} · {BRAND.organization}
+              </Text>
+              {lastResult && lastResult.status === 'up-to-date' && (
+                <Text style={[styles.switchSub, { color: COLORS.success, marginTop: 6 }]}>
+                  Estás usando la última versión publicada.
+                </Text>
+              )}
+              {lastResult && lastResult.status === 'update-available' && lastResult.latest && (
+                <Text style={[styles.switchSub, { color: COLORS.primary, marginTop: 6 }]}>
+                  Disponible v{lastResult.latest.version} en GitHub Releases.
+                </Text>
+              )}
+              {lastResult && lastResult.status === 'error' && (
+                <Text style={[styles.switchSub, { color: COLORS.textMuted, marginTop: 6 }]}>
+                  {lastResult.error}
+                </Text>
+              )}
+              <View style={[styles.chipRow, { marginTop: 12 }]}>
+                <ActionChip
+                  label={isChecking ? 'Buscando...' : 'Buscar actualizaciones'}
+                  icon="refresh-outline"
+                  active={true}
+                  onPress={() => {
+                    if (!isChecking) void checkManually();
+                  }}
+                />
+                {lastResult?.status === 'update-available' && (
+                  <ActionChip
+                    label="Ver descarga APK"
+                    icon="download-outline"
+                    accentColor={COLORS.success}
+                    onPress={openUpdateModal}
+                  />
+                )}
+              </View>
+            </SurfaceCard>
+            </>
           )}
         </ScrollView>
 

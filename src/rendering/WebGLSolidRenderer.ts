@@ -498,6 +498,9 @@ export class WebGLSolidRenderer {
     gl.uniform4f(L.uClipPlane, clipPlane[0], clipPlane[1], clipPlane[2], clipPlane[3]);
 
     gl.drawArrays(gl.TRIANGLES, 0, buf.vertexCount);
+    gl.disableVertexAttribArray(L.aPos);
+    gl.disableVertexAttribArray(L.aNorm);
+    gl.disableVertexAttribArray(L.aCol);
   }
 
   private drawLinesBuffer(buf: LineBuffers, mvp: Mat4, alpha: number): void {
@@ -517,6 +520,8 @@ export class WebGLSolidRenderer {
     gl.uniform1f(L.uAlpha, alpha);
 
     gl.drawArrays(gl.LINES, 0, buf.vertexCount);
+    gl.disableVertexAttribArray(L.aPos);
+    gl.disableVertexAttribArray(L.aCol);
   }
 
   render(state: RenderSceneState, width: number, height: number): Mat4 {

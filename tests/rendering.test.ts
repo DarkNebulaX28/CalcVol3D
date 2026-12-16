@@ -44,5 +44,10 @@ describe('Rendering codec & WebView scene', () => {
     expect(match).not.toBeNull();
     // Ensure the embedded script parses without any SyntaxError
     expect(() => new Function(match![1])).not.toThrow();
+
+    // Regression: drawMesh & drawLines must disable vertex attribute arrays after drawing
+    // so switching between scalar curtains and vector field arrows never leaves dangling attribs.
+    expect(html).toContain('gl.disableVertexAttribArray(mLoc.aCol)');
+    expect(html).toContain('gl.disableVertexAttribArray(lLoc.aCol)');
   });
 });

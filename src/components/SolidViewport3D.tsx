@@ -323,6 +323,7 @@ function SolidViewport3DBase({
         const msg = JSON.parse(event.nativeEvent.data);
         if (msg.type === 'ready') {
           readyRef.current = true;
+          setRenderError(null);
           pushScene();
           pushProjections();
           pushSlice();
@@ -345,9 +346,9 @@ function SolidViewport3DBase({
   const setPresetView = (preset: CameraPreset, az: number, el: number, d = 8.5, resetPan = false) => {
     setActivePreset(preset);
     if (!readyRef.current || !webviewRef.current) return;
-    const panCmd = resetPan ? 'window.__calcvol.resetPan();' : '';
+    const panCmd = resetPan ? 'window.__calcvol.resetPan(); ' : '';
     webviewRef.current.injectJavaScript(
-      `window.__calcvol && (${panCmd} window.__calcvol.setCamera({azimuth:${az},elevation:${el},distance:${d}})); true;`
+      `if (window.__calcvol) { ${panCmd}window.__calcvol.setCamera({azimuth:${az},elevation:${el},distance:${d}}); } true;`
     );
   };
 

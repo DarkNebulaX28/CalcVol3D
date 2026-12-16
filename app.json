@@ -2,7 +2,7 @@
   "expo": {
     "name": "CalcVol 3D",
     "slug": "calcvol3d",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "calcvol3d",
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "com.nebulaxstudio.calcvol3d",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#060913",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

@@ -14,6 +14,11 @@ import {
   LineIntegralSpec,
 } from '../domains/LineIntegrals';
 import {
+  SURFACE_INTEGRAL_PRESETS,
+  SurfaceIntegralPreset,
+  SurfaceIntegralSpec,
+} from '../domains/SurfaceIntegrals';
+import {
   formatMathPretty,
   MathParseError,
   parseConstraints,
@@ -130,6 +135,8 @@ interface WorkspaceActionsValue {
   setIntegralSpec: React.Dispatch<React.SetStateAction<IntegralSpec>>;
   setLineIntegralSpec: React.Dispatch<React.SetStateAction<LineIntegralSpec>>;
   loadLinePreset: (preset: LineIntegralPreset) => void;
+  setSurfaceIntegralSpec: React.Dispatch<React.SetStateAction<SurfaceIntegralSpec>>;
+  loadSurfacePreset: (preset: SurfaceIntegralPreset) => void;
   updateViewOptions: (patch: Partial<ViewOptions>) => void;
   loadExerciseIntoStudio: (ex: SolidExercise) => void;
   loadExerciseIntoIntegral: (ex: SolidExercise) => void;
@@ -162,6 +169,11 @@ interface LineStateValue {
   activeLinePresetId: string | null;
 }
 
+interface SurfaceStateValue {
+  surfaceIntegralSpec: SurfaceIntegralSpec;
+  activeSurfacePresetId: string | null;
+}
+
 interface ProgressStateValue {
   completedExerciseIds: string[];
   practiceExerciseIndex: number;
@@ -172,12 +184,14 @@ interface WorkspaceContextValue
     Omit<StudioStateValue, 'activeIntegralSpec'>,
     IntegralsStateValue,
     LineStateValue,
+    SurfaceStateValue,
     ProgressStateValue {}
 
 const WorkspaceActionsContext = createContext<WorkspaceActionsValue | null>(null);
 const StudioStateContext = createContext<StudioStateValue | null>(null);
 const IntegralsStateContext = createContext<IntegralsStateValue | null>(null);
 const LineStateContext = createContext<LineStateValue | null>(null);
+const SurfaceStateContext = createContext<SurfaceStateValue | null>(null);
 const ProgressStateContext = createContext<ProgressStateValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
@@ -207,6 +221,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
   const [activeLinePresetId, setActiveLinePresetId] = useState<string | null>(
     LINE_INTEGRAL_PRESETS[0].id
+  );
+  const [surfaceIntegralSpec, setSurfaceIntegralSpec] = useState<SurfaceIntegralSpec>(
+    SURFACE_INTEGRAL_PRESETS[0].spec
+  );
+  const [activeSurfacePresetId, setActiveSurfacePresetId] = useState<string | null>(
+    SURFACE_INTEGRAL_PRESETS[0].id
   );
   const [activeExerciseTitle, setActiveExerciseTitle] = useState<string | null>(
     DEFAULT_EXERCISE.title
@@ -735,6 +755,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setActiveLinePresetId(preset.id);
   }, []);
 
+  const loadSurfacePreset = useCallback((preset: SurfaceIntegralPreset) => {
+    setSurfaceIntegralSpec({
+      mode: preset.spec.mode,
+      orientation: preset.spec.orientation,
+      surface: { ...preset.spec.surface },
+      scalarIntegrand: preset.spec.scalarIntegrand,
+      vectorField: { ...preset.spec.vectorField },
+    });
+    setActiveSurfacePresetId(preset.id);
+  }, []);
+
   const markExerciseCompleted = useCallback((id: string) => {
     setCompletedExerciseIds((prev) => {
       if (prev.includes(id)) return prev;
@@ -766,6 +797,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setIntegralSpec,
       setLineIntegralSpec,
       loadLinePreset,
+      setSurfaceIntegralSpec,
+      loadSurfacePreset,
       updateViewOptions,
       loadExerciseIntoStudio,
       loadExerciseIntoIntegral,
@@ -789,6 +822,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setBounds,
       applyDomainScale,
       loadLinePreset,
+      loadSurfacePreset,
       updateViewOptions,
       loadExerciseIntoStudio,
       loadExerciseIntoIntegral,
@@ -842,6 +876,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [lineIntegralSpec, activeLinePresetId]
   );
 
+  const surfaceValue = useMemo<SurfaceStateValue>(
+    () => ({ surfaceIntegralSpec, activeSurfacePresetId }),
+    [surfaceIntegralSpec, activeSurfacePresetId]
+  );
+
   const progressValue = useMemo<ProgressStateValue>(
     () => ({ completedExerciseIds, practiceExerciseIndex }),
     [completedExerciseIds, practiceExerciseIndex]
@@ -852,9 +891,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       <StudioStateContext.Provider value={studioValue}>
         <IntegralsStateContext.Provider value={integralsValue}>
           <LineStateContext.Provider value={lineValue}>
-            <ProgressStateContext.Provider value={progressValue}>
-              {children}
-            </ProgressStateContext.Provider>
+            <SurfaceStateContext.Provider value={surfaceValue}>
+              <ProgressStateContext.Provider value={progressValue}>
+                {children}
+              </ProgressStateContext.Provider>
+            </SurfaceStateContext.Provider>
           </LineStateContext.Provider>
         </IntegralsStateContext.Provider>
       </StudioStateContext.Provider>
@@ -897,6 +938,15 @@ export function useLineWorkspace() {
   return useMemo(() => ({ ...line, ...actions }), [line, actions]);
 }
 
+export function useSurfaceWorkspace() {
+  const surface = useContext(SurfaceStateContext);
+  const actions = useWorkspaceActions();
+  if (!surface) {
+    throw new Error('useSurfaceWorkspace debe usarse dentro de WorkspaceProvider');
+  }
+  return useMemo(() => ({ ...surface, ...actions }), [surface, actions]);
+}
+
 export function useLibraryWorkspace() {
   const progress = useContext(ProgressStateContext);
   const actions = useWorkspaceActions();
@@ -920,8 +970,9 @@ export function useWorkspace(): WorkspaceContextValue {
   const studio = useContext(StudioStateContext);
   const integrals = useContext(IntegralsStateContext);
   const line = useContext(LineStateContext);
+  const surface = useContext(SurfaceStateContext);
   const progress = useContext(ProgressStateContext);
-  if (!studio || !integrals || !line || !progress) {
+  if (!studio || !integrals || !line || !surface || !progress) {
     throw new Error('useWorkspace debe usarse dentro de WorkspaceProvider');
   }
   return useMemo(
@@ -929,9 +980,10 @@ export function useWorkspace(): WorkspaceContextValue {
       ...studio,
       ...integrals,
       ...line,
+      ...surface,
       ...progress,
       ...actions,
     }),
-    [studio, integrals, line, progress, actions]
+    [studio, integrals, line, surface, progress, actions]
   );
 }

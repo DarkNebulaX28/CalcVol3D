@@ -438,6 +438,9 @@ export function buildWebViewSceneHtml(): string {
     gl.uniform1f(mLoc.uClipEnabled, clipOn ? 1.0 : 0.0);
     gl.uniform4f(mLoc.uClipPlane, clipPlane[0], clipPlane[1], clipPlane[2], clipPlane[3]);
     gl.drawArrays(gl.TRIANGLES, 0, b.count);
+    gl.disableVertexAttribArray(mLoc.aPos);
+    gl.disableVertexAttribArray(mLoc.aNorm);
+    gl.disableVertexAttribArray(mLoc.aCol);
   }
 
   function drawLines(b, mvp, alpha) {
@@ -453,6 +456,8 @@ export function buildWebViewSceneHtml(): string {
     gl.uniformMatrix4fv(lLoc.uMVP, false, mvp);
     gl.uniform1f(lLoc.uAlpha, alpha);
     gl.drawArrays(gl.LINES, 0, b.count);
+    gl.disableVertexAttribArray(lLoc.aPos);
+    gl.disableVertexAttribArray(lLoc.aCol);
   }
 
   function draw() {

@@ -10,7 +10,12 @@ export const BRAND = {
   organization: 'NebulaX Studio',
   slug: 'calcvol3d',
   scheme: 'calcvol3d',
-  version: '1.0.0',
+  version: '1.1.0',
+  githubRepo: {
+    owner: 'DarkNebulaX28',
+    name: 'CalcVol3D',
+    url: 'https://github.com/DarkNebulaX28/CalcVol3D',
+  },
   /**
    * Set to true once the final custom logo is placed at assets/images/icon.png
    */

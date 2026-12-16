@@ -12,6 +12,7 @@ import { SegmentedControl, SegmentedItem } from '../../src/components/SegmentedC
 import { SolidViewport3D } from '../../src/components/SolidViewport3D';
 import { StepByStepGuide } from '../../src/components/StepByStepGuide';
 import { SurfaceCard } from '../../src/components/SurfaceCard';
+import { SurfaceIntegralsStudio } from '../../src/components/SurfaceIntegralsStudio';
 import { TactilePressable } from '../../src/components/TactilePressable';
 import {
   buildLineIntegralOverlay3D,
@@ -46,7 +47,15 @@ const LINE_MODE_ITEMS: Array<SegmentedItem<LineIntegralMode>> = [
   { key: 'vector', label: 'Vectorial (∫ F·dr)' },
 ];
 
+type VectorTabSection = 'line' | 'surface';
+
+const VECTOR_SECTION_ITEMS: Array<SegmentedItem<VectorTabSection>> = [
+  { key: 'line', label: 'Línea (C)' },
+  { key: 'surface', label: 'Superficie (S)' },
+];
+
 export default function LineIntegralsScreen() {
+  const [section, setSection] = useState<VectorTabSection>('line');
   const perfProfile = useMemo(() => getDevicePerformanceProfile(), []);
   const {
     lineIntegralSpec,
@@ -313,7 +322,20 @@ export default function LineIntegralsScreen() {
   );
 
   return (
-    <View style={[styles.root, isSplitView && styles.rootSplit]}>
+    <View style={styles.screenShell}>
+      <View style={styles.sectionSwitchWrap}>
+        <SegmentedControl
+          items={VECTOR_SECTION_ITEMS}
+          value={section}
+          compact
+          onChange={setSection}
+        />
+      </View>
+
+      {section === 'surface' ? (
+        <SurfaceIntegralsStudio />
+      ) : (
+        <View style={[styles.root, isSplitView && styles.rootSplit]}>
       {isSplitView && (
         <View style={[styles.leftSplitPane, isTablet && { flex: 1.18 }]}>
           <SolidViewport3D
@@ -557,10 +579,22 @@ export default function LineIntegralsScreen() {
         />
       </View>
     </View>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screenShell: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+  sectionSwitchWrap: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm,
+    paddingBottom: 2,
+    backgroundColor: COLORS.bg,
+  },
   root: {
     flex: 1,
     backgroundColor: COLORS.bg,

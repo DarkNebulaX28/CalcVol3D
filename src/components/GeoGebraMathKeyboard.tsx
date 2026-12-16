@@ -26,7 +26,7 @@ interface KeyDef {
 
 interface GeoGebraMathKeyboardProps {
   visible: boolean;
-  mode: 'equations' | 'integral' | 'line';
+  mode: 'equations' | 'integral' | 'line' | 'surface';
   coordSystem?: CoordinateSystem;
   onInsert: (token: string, cursorBackOffset?: number) => void;
   onBackspace: () => void;
@@ -155,6 +155,33 @@ function GeoGebraMathKeyboardBase({
               { label: 'Limpiar', insert: '__CLEAR__', variant: 'danger' },
             ],
           ]
+        : mode === 'surface'
+          ? [
+              [
+                { label: 'u', insert: 'u', variant: 'var' },
+                { label: 'v', insert: 'v', variant: 'var' },
+                { label: 'x', insert: 'x', variant: 'var' },
+                { label: 'y', insert: 'y', variant: 'var' },
+              ],
+              [
+                { label: 'z', insert: 'z', variant: 'var' },
+                { label: 'x²', insert: '^2', variant: 'op' },
+                { label: 'xⁿ', insert: '^', variant: 'op' },
+                { label: 'π', insert: 'pi', variant: 'var' },
+              ],
+              [
+                { label: 'sin(', insert: 'sin()', cursorBack: 1, variant: 'op' },
+                { label: 'cos(', insert: 'cos()', cursorBack: 1, variant: 'op' },
+                { label: '2π', insert: '2*pi', variant: 'var' },
+                { label: 'π/2', insert: 'pi/2', variant: 'var' },
+              ],
+              [
+                { label: '(', insert: '(', variant: 'default' },
+                { label: ')', insert: ')', variant: 'default' },
+                { label: '−', insert: '-', variant: 'op' },
+                { label: 'Limpiar', insert: '__CLEAR__', variant: 'danger' },
+              ],
+            ]
         : [
             coordSystem === 'spherical'
               ? [
