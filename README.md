@@ -1,7 +1,7 @@
 <div align="center">
 
 <!-- BRAND:LOGO -->
-<img src="./assets/images/logo-placeholder.svg" alt="CalcVol 3D Logo" width="76" height="76" />
+<img src="./assets/images/logo.svg" alt="CalcVol 3D Logo" width="112" height="112" />
 
 <!-- BRAND:TITLE -->
 # CalcVol 3D
@@ -12,15 +12,29 @@
 [![React Native 0.88](https://img.shields.io/badge/React%20Native-0.88-61DAFB?style=for-the-badge&logo=react&logoColor=080D1A)](https://reactnative.dev)
 [![TypeScript 6.0](https://img.shields.io/badge/TypeScript-6.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![WebGL Offline](https://img.shields.io/badge/WebGL-100%25%20Offline-0369A1?style=for-the-badge)](./docs/ARCHITECTURE.md)
-[![Vitest 33/33](https://img.shields.io/badge/Tests-33%20Passing-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](./tests)
+[![Vitest 40/40](https://img.shields.io/badge/Tests-40%20Passing-6E9F18?style=for-the-badge&logo=vitest&logoColor=white)](./tests)
+[![Descargar APK](https://img.shields.io/github/v/release/DarkNebulaX28/CalcVol3D?style=for-the-badge&logo=android&logoColor=white&label=APK&color=3DDC84)](https://github.com/DarkNebulaX28/CalcVol3D/releases/latest)
 [![Multiplatform](https://img.shields.io/badge/Platforms-iOS%20%C2%B7%20Android%20%C2%B7%20Tablet%20%C2%B7%20Web-A78BFA?style=for-the-badge)](#-diseño-adaptativo-y-controles-3d)
 
-[Por qué CalcVol 3D](#-por-qué-calcvol-3d) · [Módulos](#-módulos-principales) · [Arquitectura](#-arquitectura-e-ingeniería) · [Sintaxis](#-sintaxis-matemática-soportada) · [Inicio rápido](#-inicio-rápido) · [Marca y Logo](#-personalización-de-marca-nombre-y-logo) · [Pruebas](#-calidad-y-suite-de-pruebas) · [Roadmap](#-roadmap)
+[Descargar APK](#-descargar-apk-android) · [Por qué CalcVol 3D](#-por-qué-calcvol-3d) · [Módulos](#-módulos-principales) · [Arquitectura](#-arquitectura-e-ingeniería) · [Sintaxis](#-sintaxis-matemática-soportada) · [Inicio rápido](#-inicio-rápido) · [Marca y Logo](#-personalización-de-marca-nombre-y-logo) · [Pruebas](#-calidad-y-suite-de-pruebas) · [Roadmap](#-roadmap)
 
 <!-- BRAND:BANNER -->
 <img src="./assets/images/readme-banner.svg" alt="CalcVol 3D — NebulaX Studio" width="100%" />
 
 </div>
+
+---
+
+## 📲 Descargar APK (Android)
+
+**[⬇️ Descargar la última versión desde GitHub Releases](https://github.com/DarkNebulaX28/CalcVol3D/releases/latest)**
+
+1. Descarga `CalcVol3D-v1.0.0.apk` desde la sección **Assets** del release.
+2. En tu Android, permite **"Instalar apps de fuentes desconocidas"** para tu navegador o gestor de archivos.
+3. Abre el APK e instala. Funciona **100% offline** (Android 7.0+).
+
+> [!NOTE]
+> El APK está firmado con la clave de depuración generada por Expo Prebuild; está pensado para instalación directa (sideload), no para Google Play.
 
 ---
 
@@ -109,6 +123,25 @@ sequenceDiagram
 
 > Consulta [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) para la documentación técnica completa.
 
+### 🖤 Interfaz "Obsidian Precision Lab"
+
+- Sistema de diseño con tokens (`src/theme/tokens.ts`) y curvas de movimiento (`src/theme/motion.ts`) sobre **Reanimated 4**.
+- Primitivas propias: `TactilePressable`, `SegmentedControl`, `SurfaceCard`, `ActionChip`, `AnimatedProgressBar`.
+- Barra inferior personalizada `AppTabBar` (indicador animado, safe-areas y modo compacto en horizontal).
+
+### ⚡ Motor de rendimiento adaptativo
+
+Funciona fluido desde equipos de gama baja hasta gama alta:
+
+| Optimización | Efecto |
+| :--- | :--- |
+| **Perfil de dispositivo** (`deviceTierProfile.ts`) | Ajusta resolución de malla, DPR máximo del WebGL y resolución de proyecciones según la gama. |
+| **`COORD_MASK` + constant folding** en el evaluador | Solo calcula las coordenadas usadas y especializa `^2`, `^3`, `^0.5`. |
+| **Marching Cubes sin asignaciones** | Construcción de sólidos **~2.7× más rápida**. |
+| **Actualizaciones incrementales en la WebView** (`setSlice`, `setProjections`) | Evita reenviar la malla completa al GPU. |
+| **Proyecciones SVG de un solo `path`** | Menos nodos y renders más baratos. |
+| **`WorkspaceContext` dividido** en 5 contextos memoizados | Cada pestaña solo re-renderiza con su propio estado. |
+
 ---
 
 ## 📐 Sintaxis matemática soportada
@@ -148,6 +181,7 @@ La aplicación soporta **rotación libre** (`orientation: "default"`), **tablets
 ### Requisitos
 - **Node.js 18+**
 - **Expo Go** en Android/iOS (opcional, para ejecutar en dispositivo físico)
+- Para compilar el APK: **JDK 17** y **Android SDK** (`ANDROID_HOME`)
 
 > **Nota para Windows PowerShell**: si la política de ejecución restringe scripts `.ps1`, utiliza `npm.cmd` y `npx.cmd`.
 
@@ -162,18 +196,34 @@ npx.cmd expo start
 npx.cmd expo start --web
 ```
 
+### Compilar el APK localmente
+
+```powershell
+# Genera la carpeta android/ (Continuous Native Generation, ignorada por git)
+npx.cmd expo prebuild --platform android --clean
+
+# Compila el APK de release con JDK 17
+$env:JAVA_HOME = 'C:\Program Files\Microsoft\jdk-17.0.20.101-hotspot'
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+cd android; .\gradlew.bat assembleRelease
+
+# Resultado: android\app\build\outputs\apk\release\app-release.apk
+```
+
 ---
 
 ## 🎨 Personalización de marca (Nombre y Logo)
 
-El proyecto está estructurado para asignar el **nombre definitivo** y el **logo final** en menos de un minuto sin buscar cadenas dispersas en el código:
+El logo oficial (**Obsidian Paraboloid Volume Emblem**) vive en [`assets/images/logo.svg`](./assets/images/logo.svg), con variantes `logo-foreground.svg`, `logo-background.svg` y `logo-monochrome.svg`, y sus PNG para icono, iconos adaptativos de Android, splash y favicon.
+
+Para cambiar nombre o logo en el futuro:
 
 | Paso | Archivo | Qué actualizar |
 | :---: | :--- | :--- |
 | **1** | [`src/config/brand.ts`](./src/config/brand.ts) | Cambiar `name`, `shortName`, `tagline`, `slug`, `scheme` y poner `useCustomLogo: true`. |
 | **2** | [`assets/images/`](./assets/images) | Reemplazar `icon.png`, `splash-icon.png`, `favicon.png` y los iconos adaptativos `android-icon-*.png`. |
 | **3** | [`app.json`](./app.json) | Actualizar `"name"`, `"slug"` y `"scheme"` para los binarios nativos y Expo Router. |
-| **4** | [`README.md`](./README.md) / [`assets/images/readme-banner.svg`](./assets/images/readme-banner.svg) | Reemplazar `./assets/images/logo-placeholder.svg` y los marcadores `<!-- BRAND:* -->` con el nombre y banner definitivos. |
+| **4** | [`README.md`](./README.md) / [`assets/images/readme-banner.svg`](./assets/images/readme-banner.svg) | Reemplazar `./assets/images/logo.svg` y los marcadores `<!-- BRAND:* -->` con el nombre y banner definitivos. |
 
 ---
 
@@ -190,7 +240,7 @@ mobil/
 │       ├── line.tsx                 # Integrales de línea escalares y vectoriales
 │       ├── library.tsx              # Biblioteca de 12 sólidos (grilla 1/2/3 cols)
 │       └── practice.tsx             # Modo práctica con verificador diagnóstico
-├── assets/images/                   # Iconos de app + logo-placeholder.svg + readme-banner.svg
+├── assets/images/                   # Logo oficial (SVG) + iconos, splash y readme-banner.svg
 ├── docs/
 │   └── ARCHITECTURE.md              # Referencia técnica detallada
 ├── src/
@@ -204,8 +254,8 @@ mobil/
 │   ├── rendering/                   # WebGLSolidRenderer, escena WebView, codec Base64
 │   ├── components/                  # SolidViewport3D (.tsx/.web.tsx), BrandMark, Teclado, Pasos
 │   ├── state/                       # WorkspaceContext (Undo/Redo + persistencia)
-│   └── theme/                       # Tokens WCAG AA y layoutProfile responsivo
-└── tests/                           # 7 suites Vitest (33 pruebas automatizadas)
+│   └── theme/                       # Tokens, motion, layoutProfile y perfil de dispositivo
+└── tests/                           # 8 suites Vitest (40 pruebas automatizadas)
 ```
 
 ---
@@ -221,6 +271,7 @@ mobil/
 | [`tests/studyExercises.test.ts`](./tests/studyExercises.test.ts) | Validación integral de los 12 sólidos clásicos y diagnóstico de errores estudiantiles. |
 | [`tests/rendering.test.ts`](./tests/rendering.test.ts) | Round-trip Base64 `Float32Array` y validación sintáctica del motor WebGL offline. |
 | [`tests/responsive.test.ts`](./tests/responsive.test.ts) | Breakpoints para móvil vertical, móvil horizontal, tablet vertical y tablet horizontal. |
+| [`tests/performance.test.ts`](./tests/performance.test.ts) | Perfil de gama del dispositivo, `COORD_MASK`, constant folding y construcción rápida sin malla 3D. |
 
 ```powershell
 # Ejecutar pruebas unitarias
@@ -237,10 +288,10 @@ npx.cmd expo export --platform web
 
 ## 🗺 Roadmap
 
-- [x] **v1.0** — Sólidos 3D con recorte exacto, integrales dobles/triples, integrales de línea, guías paso a paso, modo Práctica, soporte tablet/rotación y preparación de marca.
+- [x] **v1.0** — Sólidos 3D con recorte exacto, integrales dobles/triples, integrales de línea, guías paso a paso, modo Práctica, soporte tablet/rotación, interfaz Obsidian Precision Lab, motor de rendimiento adaptativo, logo oficial y **APK de Android en GitHub Releases**.
 - [ ] **v1.1** — Integrales de superficie paramétricas $\vec{r}(u, v)$ y cálculo de flujo $\iint_S \vec{F}\cdot d\vec{S}$.
 - [ ] **v1.2** — Visualización interactiva de los teoremas de Green, Stokes y Divergencia (Gauss) + exportación de procedimientos en LaTeX/PDF.
-- [ ] **v1.3** — Builds nativos firmados para Android/iOS mediante EAS Build.
+- [ ] **v1.3** — Builds firmados con clave de producción (Google Play / App Store) mediante EAS Build.
 
 ---
 
